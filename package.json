@@ -72,10 +72,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MicroTools-Hub/TorrentX.git"
+    "url": "git+https://github.com/TheOGHuzzi/TorrentX.git"
   },
   "bugs": {
-    "url": "https://github.com/MicroTools-Hub/TorrentX/issues"
+    "url": "https://github.com/TheOGHuzzi/TorrentX/issues"
   },
-  "homepage": "https://github.com/MicroTools-Hub/TorrentX#readme"
+  "homepage": "https://github.com/TheOGHuzzi/TorrentX#readme"
 }
