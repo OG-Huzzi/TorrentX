@@ -1,27 +1,59 @@
+# Dependencies & build output
 node_modules/
 dist/
 coverage/
+.nyc_output/
+.vitest/
+*.tsbuildinfo
+.eslintcache
+.npm/
+
+# Runtime state, local downloads, & exported outputs
 .torrentx/
+downloads/
+*.torrent
+*.srt
+torrentx-magnet.txt
+.cache/
+
+# Logs & temporary files
 *.log
-.env
-.DS_Store
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 tmp/
 temp/
-.qoder/
 
-# Local user configuration (see README "Configuration file")
+# Environment & local user configuration (see README "Configuration")
+.env
+.env.*
+!.env.example
 torrentx.json
 .torrentxrc
 
-# Local AI/editor settings
+# OS junk
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Local AI/editor/IDE settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.qoder/
 .claude/
 .claude.json
 .opencode/
 .cursor/
+.gemini/
+.antigravity/
+.windsurf/
+.codex/
 
-# Generated marketing frames (rendered from assets/frames)
+# Generated marketing frames & Python bytecode from asset renderers
 assets/video-frames/
-
-# Python bytecode from the asset renderers
 __pycache__/
 *.pyc

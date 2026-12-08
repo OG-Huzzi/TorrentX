@@ -6,13 +6,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function directConfig(overrides: Parameters<typeof createConfig>[0] = {}) {
+  return createConfig({
+    httpProxy: undefined,
+    socks5Proxy: undefined,
+    sourceProxyUrl: undefined,
+    proxyFallback: false,
+    ...overrides,
+  });
+}
+
 describe("HttpClient", () => {
   it("uses the configured proxy template for source requests", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
     vi.stubGlobal("fetch", fetchMock);
 
     const client = new HttpClient(
-      createConfig({
+      directConfig({
         sourceProxyUrl: "https://proxy.example/fetch?target={url}",
       }),
     );
@@ -26,6 +36,7 @@ describe("HttpClient", () => {
         }),
       }),
     );
+    await client.destroy();
   });
 
   it("flags Cloudflare bot-check responses without retrying them", async () => {
@@ -37,11 +48,39 @@ describe("HttpClient", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const client = new HttpClient(createConfig());
+    const client = new HttpClient(directConfig());
     await expect(client.text("https://challenged.example/")).rejects.toMatchObject({
       status: 403,
       botCheck: true,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    await client.destroy();
+  });
+
+  it("isolates dispatcher and fallback settings per HttpClient instance", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response("<title>Just a moment...</title>", {
+        status: 403,
+        headers: { "cf-mitigated": "challenge" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const proxiedWithFallback = new HttpClient(
+      directConfig({
+        httpProxy: "http://127.0.0.1:8118",
+        proxyFallback: true,
+      }),
+    );
+    const strictClient = new HttpClient(directConfig());
+
+    await expect(strictClient.text("https://challenged.example/")).rejects.toMatchObject({
+      status: 403,
+      botCheck: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await proxiedWithFallback.destroy();
+    await strictClient.destroy();
   });
 });

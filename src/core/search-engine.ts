@@ -63,6 +63,10 @@ export class SearchEngine {
     return this.sources;
   }
 
+  getConfig(): TorrentXConfig {
+    return this.config;
+  }
+
   getHealthTracker(): SourceHealthTracker {
     return this.health;
   }

@@ -189,17 +189,13 @@ export class SubtitleService {
 
   /** Download and unpack one subtitle, returning its text. */
   async fetchText(candidate: SubtitleCandidate, signal?: AbortSignal): Promise<string> {
-    const response = await fetch(candidate.downloadUrl, {
+    const buffer = await this.http.buffer(candidate.downloadUrl, {
+      ...(signal ? { signal } : {}),
       headers: {
         "user-agent": "TemporaryUserAgent",
         accept: "*/*",
       },
-      ...(signal ? { signal } : {}),
     });
-    if (!response.ok) {
-      throw new Error(`Subtitle download failed (HTTP ${response.status})`);
-    }
-    const buffer = Buffer.from(await response.arrayBuffer());
     // The endpoint serves gzip; a plain file is passed through untouched.
     const text =
       buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b

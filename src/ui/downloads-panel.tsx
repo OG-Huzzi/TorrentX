@@ -1,6 +1,7 @@
 import { Box, Text, useInput } from "ink";
 import { useEffect, useState } from "react";
 import type { DownloadManager } from "../services/download-manager.js";
+import type { TorrentXConfig } from "../types/config.js";
 import type { DownloadItem, DownloadStatus } from "../types/download.js";
 import { formatSize } from "../utils/size.js";
 import { truncate } from "../utils/text.js";
@@ -12,6 +13,7 @@ import { visibleWindow, wrapIndex } from "./tui-utils.js";
 
 interface DownloadsPanelProps {
   manager: DownloadManager;
+  config?: TorrentXConfig | undefined;
   width: number;
   rows: number;
   compact: boolean;
@@ -59,6 +61,7 @@ const STATUS_COLOR: Record<DownloadStatus, string> = {
 
 export function DownloadsPanel({
   manager,
+  config,
   width,
   rows,
   compact,
@@ -165,7 +168,7 @@ export function DownloadsPanel({
           return;
         }
         setNotice("Finding subtitles…");
-        void fetchSubtitleFor(video, selected.title)
+        void fetchSubtitleFor(video, selected.title, config ? { config } : undefined)
           .then((saved) =>
             setNotice(
               saved

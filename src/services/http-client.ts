@@ -1,4 +1,4 @@
-import { Agent, buildConnector, ProxyAgent, setGlobalDispatcher, type Dispatcher } from "undici";
+import { Agent, buildConnector, ProxyAgent, type Dispatcher } from "undici";
 import type { TorrentXConfig } from "../types/config.js";
 import { createDohLookup } from "./dns-lookup.js";
 import { buildSocks5Connector } from "./proxy.js";
@@ -19,23 +19,13 @@ export class HttpError extends Error {
 }
 
 /**
- * Node's native `fetch` is powered by undici, and connection reuse is controlled
- * by undici's *dispatcher* — the classic `node:http`/`node:https` Agent objects
- * are silently ignored by fetch. We install a single tuned global dispatcher with
- * aggressive keep-alive so parallel scraping reuses TCP/TLS connections instead of
- * paying a fresh handshake per request (the #1 latency source in meta-search).
+ * Build the primary dispatcher (direct, DoH, SOCKS5, or HTTP CONNECT proxy)
+ * and optional direct fallback dispatcher for an HttpClient instance.
  *
- * Note: the dispatcher is a process-wide singleton, first-writer-wins. All
- * HttpClient instances should be constructed with the same TorrentXConfig
- * (the app creates one shared config and one HttpClient per source set).
+ * Dispatchers are instance-scoped rather than process-wide globals so that
+ * multiple HttpClient instances with different proxy/Tor settings never leak
+ * connection pools or fallback behavior into one another.
  */
-let pooledDispatcher: Dispatcher | undefined;
-/**
- * Direct (non-proxy) dispatcher used as an automatic retry path when the
- * primary dispatcher goes through a proxy and the request fails — many sites
- * block Tor exit nodes while serving ordinary connections fine.
- */
-let fallbackDispatcher: Dispatcher | undefined;
 
 /**
  * Bound the TCP/TLS connect timeout to a fraction of the overall source
@@ -64,13 +54,16 @@ function buildDirectAgent(config: TorrentXConfig): Agent {
   });
 }
 
-function ensurePooledDispatcher(config: TorrentXConfig): void {
-  if (pooledDispatcher) return;
+function buildDispatchers(config: TorrentXConfig): {
+  dispatcher: Dispatcher;
+  fallbackDispatcher: Dispatcher | undefined;
+} {
+  let dispatcher: Dispatcher;
 
   if (config.socks5Proxy) {
     // SOCKS5 (Tor, `ssh -D`, shadowsocks…): the proxy resolves DNS remotely,
     // which also bypasses ISP DNS hijacking.
-    pooledDispatcher = new Agent({
+    dispatcher = new Agent({
       connect: buildSocks5Connector(
         config.socks5Proxy,
         // The SOCKS handshake includes the proxy's own connection to the
@@ -81,18 +74,17 @@ function ensurePooledDispatcher(config: TorrentXConfig): void {
   } else if (config.httpProxy) {
     // Standard HTTP CONNECT proxy (also Tor's HTTPTunnelPort). The proxy
     // resolves the target hostname, so local DNS hijacking is bypassed too.
-    pooledDispatcher = new ProxyAgent({ uri: config.httpProxy });
+    dispatcher = new ProxyAgent({ uri: config.httpProxy });
   } else {
-    pooledDispatcher = buildDirectAgent(config);
+    dispatcher = buildDirectAgent(config);
   }
 
-  if (
-    (config.socks5Proxy || config.httpProxy) &&
-    config.proxyFallback !== false
-  ) {
-    fallbackDispatcher = buildDirectAgent(config);
-  }
-  setGlobalDispatcher(pooledDispatcher);
+  const fallback =
+    (config.socks5Proxy || config.httpProxy) && config.proxyFallback !== false
+      ? buildDirectAgent(config)
+      : undefined;
+
+  return { dispatcher, fallbackDispatcher: fallback };
 }
 
 /**
@@ -100,8 +92,13 @@ function ensurePooledDispatcher(config: TorrentXConfig): void {
  * backoff, and per-origin connection limits for maximum throughput.
  */
 export class HttpClient {
+  private dispatcher: Dispatcher | undefined;
+  private fallbackDispatcher: Dispatcher | undefined;
+
   constructor(private readonly config: TorrentXConfig) {
-    ensurePooledDispatcher(config);
+    const built = buildDispatchers(config);
+    this.dispatcher = built.dispatcher;
+    this.fallbackDispatcher = built.fallbackDispatcher;
   }
 
   async text(url: string, signal?: AbortSignal): Promise<string> {
@@ -122,6 +119,20 @@ export class HttpClient {
     return response.json() as Promise<T>;
   }
 
+  async buffer(
+    url: string,
+    options: { signal?: AbortSignal; headers?: Record<string, string> } = {},
+  ): Promise<Buffer> {
+    const response = await this.requestWithRetry(
+      url,
+      options.headers?.["accept"] ?? "*/*",
+      options.signal,
+      2,
+      options.headers,
+    );
+    return Buffer.from(await response.arrayBuffer());
+  }
+
   /**
    * Retry transient failures (network errors, 5xx) with exponential backoff.
    * Non-retryable errors (abort, most 4xx) are thrown immediately — except
@@ -138,13 +149,14 @@ export class HttpClient {
     accept: string,
     signal?: AbortSignal,
     maxRetries = 2,
+    extraHeaders?: Record<string, string>,
   ): Promise<Response> {
     try {
-      return await this.retryLoop(url, accept, signal, undefined, maxRetries);
+      return await this.retryLoop(url, accept, signal, undefined, maxRetries, extraHeaders);
     } catch (error) {
       const cancelled = error instanceof DOMException && error.name === "AbortError";
-      if (!cancelled && fallbackDispatcher) {
-        return this.retryLoop(url, accept, signal, fallbackDispatcher, 0);
+      if (!cancelled && this.fallbackDispatcher) {
+        return this.retryLoop(url, accept, signal, this.fallbackDispatcher, 0, extraHeaders);
       }
       throw error;
     }
@@ -156,12 +168,13 @@ export class HttpClient {
     signal: AbortSignal | undefined,
     dispatcher: Dispatcher | undefined,
     maxRetries: number,
+    extraHeaders?: Record<string, string>,
   ): Promise<Response> {
     let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       try {
-        return await this.request(url, accept, signal, dispatcher);
+        return await this.request(url, accept, signal, dispatcher, extraHeaders);
       } catch (err) {
         lastError = err;
         // Don't retry aborts or client errors (4xx)
@@ -186,7 +199,9 @@ export class HttpClient {
     accept: string,
     signal?: AbortSignal,
     dispatcher?: Dispatcher,
+    extraHeaders?: Record<string, string>,
   ): Promise<Response> {
+    const activeDispatcher = dispatcher ?? this.dispatcher;
     const response = await fetch(this.requestUrl(url), {
       headers: {
         accept,
@@ -194,10 +209,11 @@ export class HttpClient {
         "accept-language": "en-US,en;q=0.9",
         "accept-encoding": "gzip, deflate, br",
         "cache-control": "no-cache",
+        ...extraHeaders,
       },
       redirect: "follow",
       ...(signal ? { signal } : {}),
-      ...(dispatcher ? { dispatcher } : {}),
+      ...(activeDispatcher ? { dispatcher: activeDispatcher } : {}),
     });
 
     if (!response.ok) {
@@ -237,11 +253,11 @@ export class HttpClient {
     return proxyUrl.toString();
   }
 
-  /** Close pooled sockets on shutdown. Safe to call once at process exit. */
+  /** Close pooled sockets on shutdown. Safe to call multiple times. */
   async destroy(): Promise<void> {
-    const dispatchers = [pooledDispatcher, fallbackDispatcher];
-    pooledDispatcher = undefined;
-    fallbackDispatcher = undefined;
+    const dispatchers = [this.dispatcher, this.fallbackDispatcher];
+    this.dispatcher = undefined;
+    this.fallbackDispatcher = undefined;
     for (const dispatcher of dispatchers) {
       if (dispatcher) await dispatcher.close().catch(() => undefined);
     }

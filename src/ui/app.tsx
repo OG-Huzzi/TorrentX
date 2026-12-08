@@ -1,36 +1,28 @@
-import { Box, Text, useApp, useInput, useStdout } from "ink";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Box, useApp, useInput, useStdout } from "ink";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SearchEngine } from "../core/search-engine.js";
 import type { DownloadManager } from "../services/download-manager.js";
 import { MagnetActions } from "../services/magnet-actions.js";
-import { pickReleaseTiers, describeRelease } from "../services/release-tiers.js";
+import { pickReleaseTiers } from "../services/release-tiers.js";
 import { pickSeasonChoices } from "../services/season-choices.js";
 import { ResultStore } from "../services/result-store.js";
-import { sourceFailureLabel } from "../services/source-failure.js";
 import type { CatalogTitle } from "../sources/cinemeta.js";
 import type {
   CanonicalChoice,
-  MediaType,
   SearchOptions,
   SearchProgress,
   SearchResult,
-  SourceRun,
   TopPeriod,
 } from "../types/search.js";
-import { formatSize } from "../utils/size.js";
 import { truncate } from "../utils/text.js";
+import { DetailView } from "./detail-view.js";
 import { DownloadsPanel } from "./downloads-panel.js";
+import { HelpView } from "./help-view.js";
 import { ReleasePicker, SeasonPicker, TitlePicker } from "./movie-mode.js";
-import { TextField } from "./text-field.js";
-import { sourceColor, sourceTag, TUI_COLOR, TUI_ICON } from "./tui-theme.js";
-import { nextTopPeriod, TOP_DESCRIPTION, TOP_LABEL, topHeading } from "./top-labels.js";
-import {
-  nextResultSort,
-  sortResults,
-  visibleWindow,
-  wrapIndex,
-  type ResultSort,
-} from "./tui-utils.js";
+import { ResultsPanel, SourceStatus } from "./results-panel.js";
+import { CATEGORIES, Footer, SearchBar, Shell, Sidebar, SplashView, type Screen } from "./shell.js";
+import { nextTopPeriod, TOP_DESCRIPTION, TOP_LABEL } from "./top-labels.js";
+import { nextResultSort, sortResults, wrapIndex, type ResultSort } from "./tui-utils.js";
 
 interface AppProps {
   engine: SearchEngine;
@@ -39,22 +31,6 @@ interface AppProps {
   initialTorrentOrMagnet?: string | undefined;
 }
 
-interface Category {
-  label: string;
-  mediaType: MediaType | undefined;
-}
-
-const CATEGORIES: readonly Category[] = [
-  { label: "All", mediaType: undefined },
-  { label: "Movies", mediaType: "movie" },
-  { label: "TV", mediaType: "tv" },
-  { label: "Anime", mediaType: "anime" },
-  { label: "Games", mediaType: "game" },
-  { label: "Software", mediaType: "software" },
-  { label: "Docs", mediaType: "documentary" },
-];
-
-type Screen = "splash" | "titles" | "releases" | "results" | "detail" | "downloads";
 type Action = "copy" | "open" | "export";
 
 /** What the current search should look for, including a chosen title. */
@@ -556,12 +532,14 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
   const heading = pickedTitle
     ? `${pickedTitle.name}${pickedTitle.year ? ` (${pickedTitle.year})` : ""}`
     : category.label;
+  const contentWidth = compact ? size.columns - 4 : size.columns - 20;
 
   return (
     <Shell columns={size.columns} rows={layoutRows} category={heading} notice={notice} downloadCount={downloadCount}>
       {screen === "downloads" && downloadManager ? (
         <DownloadsPanel
           manager={downloadManager}
+          config={engine.getConfig()}
           width={Math.max(30, size.columns - 4)}
           rows={layoutRows}
           compact={compact}
@@ -579,13 +557,13 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
               submit={submit}
               editing={editing}
               setEditing={setEditing}
-              width={compact ? size.columns - 4 : size.columns - 20}
+              width={contentWidth}
             />
             <TitlePicker
               titles={titles}
               selectedIndex={titleIndex}
               loading={titlesLoading}
-              width={compact ? size.columns - 4 : size.columns - 20}
+              width={contentWidth}
               rows={layoutRows}
             />
           </Box>
@@ -599,7 +577,7 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
               submit={submit}
               editing={editing}
               setEditing={setEditing}
-              width={compact ? size.columns - 4 : size.columns - 20}
+              width={contentWidth}
             />
             {isSeries ? (
               <SeasonPicker
@@ -608,7 +586,7 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
                 releaseCount={results.length}
                 selectedIndex={releaseIndex}
                 loading={searching}
-                width={compact ? size.columns - 4 : size.columns - 20}
+                width={contentWidth}
               />
             ) : (
               <ReleasePicker
@@ -617,7 +595,7 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
                 releaseCount={results.length}
                 selectedIndex={releaseIndex}
                 loading={searching}
-                width={compact ? size.columns - 4 : size.columns - 20}
+                width={contentWidth}
                 rows={layoutRows}
               />
             )}
@@ -635,23 +613,23 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
               submit={submit}
               editing={editing}
               setEditing={setEditing}
-              width={compact ? size.columns - 4 : size.columns - 20}
+              width={contentWidth}
             />
             <SourceStatus
               runs={progress?.sources ?? []}
               sourceIds={engine.getSources().map((source) => source.id)}
-              loading={progress === null || progress.completedSources < progress.totalSources}
-              width={compact ? size.columns - 4 : size.columns - 20}
+              loading={searching}
+              width={contentWidth}
             />
             <ResultsPanel
               results={results}
               selectedIndex={selectedIndex}
               sort={sort}
-              loading={progress === null || progress.completedSources < progress.totalSources}
+              loading={searching}
               cached={progress?.cached === true}
               top={topPeriod}
               rows={layoutRows}
-              width={compact ? size.columns - 4 : size.columns - 20}
+              width={contentWidth}
               compact={compact}
             />
           </Box>
@@ -662,425 +640,7 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
         screen={screen}
         busy={actionBusy}
         hasDownloads={!!downloadManager}
-        tierCount={tiers.length}
       />
-    </Shell>
-  );
-}
-
-function Shell({
-  columns,
-  rows,
-  category,
-  notice,
-  downloadCount,
-  children,
-}: {
-  columns: number;
-  rows: number;
-  category: string;
-  notice: string | null;
-  downloadCount?: number;
-  children: React.ReactNode;
-}) {
-  const noticeWidth = Math.max(0, columns - 44);
-  const badge = downloadCount && downloadCount > 0 ? `  ↓${downloadCount}` : "";
-  return (
-    <Box flexDirection="column" height={rows} paddingX={1} overflow="hidden">
-      <Box justifyContent="space-between">
-        <Text>
-          <Text bold color={TUI_COLOR.accent}>TORRENTX</Text>
-          <Text dimColor>{`  /  ${category}`}</Text>
-          {badge ? <Text color={TUI_COLOR.accent} bold>{badge}</Text> : null}
-        </Text>
-        {notice && noticeWidth > 8 ? (
-          <Text color={TUI_COLOR.good}>{truncate(notice, noticeWidth)}</Text>
-        ) : null}
-      </Box>
-      <Text color={TUI_COLOR.rule}>{"-".repeat(Math.max(1, columns - 2))}</Text>
-      {children}
-    </Box>
-  );
-}
-
-function SplashView({
-  columns,
-  rows,
-  value,
-  setValue,
-  submit,
-  notice,
-}: {
-  columns: number;
-  rows: number;
-  value: string;
-  setValue(value: string): void;
-  submit(value: string): void;
-  notice: string | null;
-}) {
-  const width = Math.max(12, Math.min(72, columns - 2));
-  return (
-    <Box height={rows} flexDirection="column" alignItems="center" justifyContent="center">
-      <Text bold color={TUI_COLOR.accentBright}>TORRENTX</Text>
-      <Text color={TUI_COLOR.text}>Type any film or show. We find every copy.</Text>
-      <Text dimColor>Movies  TV  Anime  Games  Software  Documentaries</Text>
-      <Box
-        marginTop={2}
-        width={width}
-        borderStyle="round"
-        borderColor={TUI_COLOR.accent}
-        paddingX={1}
-      >
-        <Text color={TUI_COLOR.accent}>{`${TUI_ICON.pointer} `}</Text>
-        <TextField
-          value={value}
-          onChange={setValue}
-          onSubmit={submit}
-          active
-          width={width - 6}
-          placeholder="Type a movie or show name…"
-        />
-      </Box>
-      <Box marginTop={1}>
-        <Text color={TUI_COLOR.accent}>{TUI_ICON.enter}</Text>
-        <Text dimColor> search     </Text>
-        <Text color={TUI_COLOR.accent}>^c</Text>
-        <Text dimColor> quit     </Text>
-        <Text color={TUI_COLOR.accent}>?</Text>
-        <Text dimColor> all keys</Text>
-      </Box>
-      {notice ? <Text color={TUI_COLOR.warn}>{notice}</Text> : null}
-    </Box>
-  );
-}
-
-function SearchBar({
-  value,
-  setValue,
-  submit,
-  editing,
-  setEditing,
-  width,
-}: {
-  value: string;
-  setValue(value: string): void;
-  submit(value: string): void;
-  editing: boolean;
-  setEditing(value: boolean): void;
-  width: number;
-}) {
-  return (
-    <Box width={Math.max(12, width)} borderStyle="round" borderColor={editing ? TUI_COLOR.accent : TUI_COLOR.rule} paddingX={1}>
-      <Text color={TUI_COLOR.accent}>{`${TUI_ICON.pointer} `}</Text>
-      <TextField
-        value={value}
-        onChange={setValue}
-        onSubmit={submit}
-        onCancel={() => setEditing(false)}
-        active={editing}
-        width={Math.max(10, width - 6)}
-        placeholder="Search…"
-      />
-    </Box>
-  );
-}
-
-const Sidebar = memo(function Sidebar({ selected, focused }: { selected: number; focused: boolean }) {
-  return (
-    <Box width={15} flexDirection="column" marginRight={1} paddingTop={1}>
-      {CATEGORIES.map((item, index) => (
-        <Box key={item.label}>
-          <Box width={2}>
-            {index === selected ? (
-              <Text bold color={focused ? TUI_COLOR.accent : TUI_COLOR.rule}>{TUI_ICON.bar}</Text>
-            ) : null}
-          </Box>
-          <Text
-            bold={focused && index === selected}
-            color={index === selected ? TUI_COLOR.accentBright : TUI_COLOR.muted}
-            dimColor={index !== selected}
-          >
-            {item.label}
-          </Text>
-        </Box>
-      ))}
-    </Box>
-  );
-});
-
-const SourceStatus = memo(function SourceStatus({
-  runs,
-  sourceIds,
-  loading,
-  width,
-}: {
-  runs: readonly SourceRun[];
-  sourceIds: readonly string[];
-  loading: boolean;
-  width: number;
-}) {
-  const [frame, setFrame] = useState(0);
-  useEffect(() => {
-    if (!loading) return;
-    // 150ms keeps the spinner visible without causing excessive re-renders.
-    const timer = setInterval(() => setFrame((current) => current + 1), 150);
-    return () => clearInterval(timer);
-  }, [loading]);
-  const spinner = ["|", "/", "-", "\\"][frame % 4]!;
-
-  return (
-    <Box height={2} width={Math.max(10, width)} alignItems="center" overflow="hidden">
-      <Text wrap="truncate-end">
-        {sourceIds.map((source, index) => {
-          const run = runs.find((item) => item.source === source);
-          const marker = run?.error ? TUI_ICON.error : run ? TUI_ICON.done : spinner;
-          const color = run?.error ? TUI_COLOR.bad : run ? TUI_COLOR.good : TUI_COLOR.accent;
-          return (
-            <Text key={source}>
-              {index ? <Text dimColor>   </Text> : null}
-              <Text color={color}>{marker}</Text>
-              <Text color={sourceColor(source)}>{` ${sourceTag(source)}`}</Text>
-              {run ? <Text dimColor>{` ${sourceFailureLabel(run)}`}</Text> : null}
-            </Text>
-          );
-        })}
-      </Text>
-    </Box>
-  );
-});
-
-const ResultsPanel = memo(function ResultsPanel({
-  results,
-  selectedIndex,
-  sort,
-  loading,
-  cached,
-  top,
-  rows,
-  width,
-  compact,
-}: {
-  results: readonly SearchResult[];
-  selectedIndex: number;
-  sort: ResultSort;
-  loading: boolean;
-  cached: boolean;
-  top: TopPeriod | null;
-  rows: number;
-  width: number;
-  compact: boolean;
-}) {
-  const capacity = compact ? Math.max(2, Math.floor((rows - 11) / 2)) : Math.max(3, rows - 11);
-  const start = visibleWindow(selectedIndex, results.length, capacity);
-  const visible = results.slice(start, start + capacity);
-  const titleWidth = Math.max(12, width - 39);
-
-  return (
-    <Box
-      flexDirection="column"
-      flexGrow={1}
-      minHeight={5}
-      borderStyle="round"
-      borderColor={TUI_COLOR.rule}
-      paddingX={1}
-      overflow="hidden"
-    >
-      <Box justifyContent="space-between">
-        <Text bold color={TUI_COLOR.text}>{`${top ? topHeading(top, results.length) : `All releases ${results.length ? `(${results.length})` : ""}`}`}</Text>
-        <Text dimColor>{`${cached ? "cache  " : ""}sort: ${sort}${loading ? "  searching" : ""}`}</Text>
-      </Box>
-      {!results.length ? (
-        <Box flexGrow={1} justifyContent="center" alignItems="center" flexDirection="column">
-          <Text color={loading ? TUI_COLOR.accent : TUI_COLOR.muted}>
-            {loading ? "Searching trusted sources…" : "No working copies found."}
-          </Text>
-          {!loading ? (
-            <Text dimColor>Try a shorter title, or the original-language name.</Text>
-          ) : null}
-        </Box>
-      ) : compact ? (
-        visible.map((result, offset) => {
-          const here = start + offset === selectedIndex;
-          return (
-            <Box key={result.id} flexDirection="column">
-              <Text wrap="truncate-end" bold={here} color={here ? TUI_COLOR.accentBright : TUI_COLOR.text}>
-                <Text color={TUI_COLOR.accent}>{here ? `${TUI_ICON.pointer} ` : "  "}</Text>
-                {truncate(result.title, Math.max(12, width - 5))}
-              </Text>
-              <Text dimColor>
-                {`   ${result.quality ?? "?"}  ${formatSize(result.sizeBytes)}  `}
-                <Text color={result.seeders > 0 ? TUI_COLOR.good : TUI_COLOR.bad}>{`${result.seeders} seeds`}</Text>
-                <Text color={sourceColor(result.source)}>{`  ${sourceTag(result.source)}`}</Text>
-              </Text>
-            </Box>
-          );
-        })
-      ) : (
-        <>
-          <Box>
-            <Box width={3}><Text dimColor> </Text></Box>
-            <Box width={titleWidth}><Text bold dimColor>Release</Text></Box>
-            <Box width={8}><Text bold dimColor>Quality</Text></Box>
-            <Box width={10}><Text bold dimColor>Size</Text></Box>
-            <Box width={8} justifyContent="flex-end"><Text bold dimColor>Seeds</Text></Box>
-            <Box width={8} justifyContent="flex-end"><Text bold dimColor>Source</Text></Box>
-          </Box>
-          {visible.map((result, offset) => {
-            const here = start + offset === selectedIndex;
-            return (
-              <Box key={result.id}>
-                <Box width={3}><Text bold color={TUI_COLOR.accent}>{here ? TUI_ICON.pointer : ""}</Text></Box>
-                <Box width={titleWidth}><Text bold={here} color={here ? TUI_COLOR.accentBright : TUI_COLOR.text} wrap="truncate-end">{result.title}</Text></Box>
-                <Box width={8}><Text dimColor>{result.quality ?? "-"}</Text></Box>
-                <Box width={10}><Text dimColor>{formatSize(result.sizeBytes)}</Text></Box>
-                <Box width={8} justifyContent="flex-end"><Text color={result.seeders > 0 ? TUI_COLOR.good : TUI_COLOR.bad}>{result.seeders}</Text></Box>
-                <Box width={8} justifyContent="flex-end"><Text color={sourceColor(result.source)}>{sourceTag(result.source)}</Text></Box>
-              </Box>
-            );
-          })}
-        </>
-      )}
-    </Box>
-  );
-});
-
-function DetailView({ result, width }: { result: SearchResult; width: number }) {
-  const facts = [
-    result.quality,
-    result.codec,
-    formatSize(result.sizeBytes),
-    `${result.seeders} seeders`,
-    `${result.leechers} leechers`,
-  ].filter(Boolean);
-  return (
-    <Box flexDirection="column" flexGrow={1} paddingTop={1} overflow="hidden">
-      <Box justifyContent="space-between">
-        <Text bold color={TUI_COLOR.accentBright} wrap="truncate-end">{result.metadata?.title ?? result.title}</Text>
-        <Text bold color={sourceColor(result.source)}>{sourceTag(result.source)}</Text>
-      </Box>
-      <Text color={TUI_COLOR.rule}>{"-".repeat(Math.max(1, width))}</Text>
-      <Text dimColor>{facts.join(`  ${TUI_ICON.dot}  `)}</Text>
-      <DetailRow label="Score" value={result.score.toFixed(1)} />
-      <DetailRow label="Trusted" value={result.trusted ? "yes" : "no"} />
-      <DetailRow label="Summary" value={describeRelease(result)} />
-      {result.uploadedAt ? <DetailRow label="Uploaded" value={result.uploadedAt} /> : null}
-      {result.language ? <DetailRow label="Language" value={result.language} /> : null}
-      {result.metadata?.rating !== undefined ? <DetailRow label="Rating" value={result.metadata.rating.toFixed(1)} /> : null}
-      {result.metadata?.genres?.length ? <DetailRow label="Genres" value={result.metadata.genres.join(", ")} /> : null}
-      {result.metadata?.overview ? (
-        <Box marginTop={1}><Text color={TUI_COLOR.text}>{result.metadata.overview}</Text></Box>
-      ) : null}
-      <Box marginTop={1}><Text dimColor>{result.magnetUri ? "Magnet available" : result.torrentUrl ? "Torrent URL available" : "Details page only"}</Text></Box>
-    </Box>
-  );
-}
-
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <Box>
-      <Box width={11}><Text dimColor>{label}</Text></Box>
-      <Text color={TUI_COLOR.text}>{value}</Text>
-    </Box>
-  );
-}
-
-const Footer = memo(function Footer({
-  compact,
-  screen,
-  busy,
-  hasDownloads,
-  tierCount,
-}: {
-  compact: boolean;
-  screen: Screen;
-  busy: boolean;
-  hasDownloads: boolean;
-  tierCount: number;
-}) {
-  const dlHint = hasDownloads ? "   w downloads" : "";
-  const hints =
-    screen === "downloads"
-      ? "esc back   enter play   s subtitles   o folder   p pause   x cancel   ? keys"
-      : screen === "titles"
-        ? `↑↓ pick a title   enter open   / search again   esc back   ? keys`
-        : screen === "releases"
-          ? `↑↓ choose   enter download   esc back${dlHint}   ? keys`
-          : screen === "detail"
-            ? `esc back   d open   y copy   e export${dlHint}   ? keys`
-            : compact
-              ? `up/down move   D download   d open   / search   c category${dlHint}   ?`
-              : `up/down move   D download   enter details   d open   y copy   s sort   / search${dlHint}   ? keys`;
-  void tierCount;
-  return (
-    <Box height={1}>
-      <Text wrap="truncate-end" color={busy ? TUI_COLOR.warn : TUI_COLOR.muted}>
-        {busy ? "Working…" : hints}
-      </Text>
-    </Box>
-  );
-});
-
-/**
- * The key guide.
- *
- * Laid out in two columns on purpose: as a single tall column the content was
- * taller than a 30-row terminal, and Ink clipped lines into each other
- * ("Browse: … new todayreleases"). Two columns fit any normal window.
- */
-function HelpView({ columns, rows, notice }: { columns: number; rows: number; notice: string | null }) {
-  // Two columns need room for two; below that the list is trimmed instead of
-  // stacked, because stacking overflows the screen and Ink then clips lines
-  // into each other.
-  const twoColumns = columns >= 64;
-  const showDownloads = rows >= 22;
-  return (
-    <Shell columns={columns} rows={rows} category="Keyboard" notice={notice}>
-      <Box
-        flexDirection="column"
-        marginTop={1}
-        borderStyle="round"
-        borderColor={TUI_COLOR.accent}
-        paddingX={2}
-        paddingY={1}
-        alignSelf="flex-start"
-        overflow="hidden"
-      >
-        <Box flexDirection={twoColumns ? "row" : "column"}>
-          <Box flexDirection="column" width={twoColumns ? 40 : undefined}>
-            <Text bold color={TUI_COLOR.accentBright}>The easy path</Text>
-            <Text><Text color={TUI_COLOR.accent}>1.</Text><Text dimColor>  Type a film or show name</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>2.</Text><Text dimColor>  Pick the right title</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>3.</Text><Text dimColor>  Pick BEST, GOOD or SMALL</Text></Text>
-            <Box marginTop={1} flexDirection="column">
-              <Text bold color={TUI_COLOR.accentBright}>Navigate</Text>
-              <Text><Text color={TUI_COLOR.accent}>up/down</Text><Text dimColor>  Move the selection</Text></Text>
-              <Text><Text color={TUI_COLOR.accent}>enter</Text><Text dimColor>  Open / download</Text></Text>
-              <Text><Text color={TUI_COLOR.accent}>esc</Text><Text dimColor>  Back one step</Text></Text>
-            </Box>
-          </Box>
-          <Box flexDirection="column" marginLeft={twoColumns ? 2 : 0} marginTop={twoColumns ? 0 : 1}>
-            <Text bold color={TUI_COLOR.accentBright}>Actions</Text>
-            <Text><Text color={TUI_COLOR.accent}>/</Text><Text dimColor>  New search</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>enter (empty)</Text><Text dimColor>  Browse best</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>t</Text><Text dimColor>  Browse: best / week / new</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>s</Text><Text dimColor>  Sort the list</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>D (shift)</Text><Text dimColor>  Download this release</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>d or o</Text><Text dimColor>  Open in torrent client</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>y or m</Text><Text dimColor>  Copy magnet</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>w</Text><Text dimColor>  Downloads panel</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>q</Text><Text dimColor>  Quit</Text></Text>
-          </Box>
-        </Box>
-        {showDownloads ? (
-          <Box marginTop={1} flexDirection="column">
-            <Text bold color={TUI_COLOR.accentBright}>In the downloads panel</Text>
-            <Text><Text color={TUI_COLOR.accent}>enter</Text><Text dimColor>  Play the film</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>s</Text><Text dimColor>  Fetch subtitles</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>o</Text><Text dimColor>  Open its folder</Text></Text>
-          </Box>
-        ) : null}
-        <Box marginTop={1}><Text dimColor>Press any key to close</Text></Box>
-      </Box>
     </Shell>
   );
 }
