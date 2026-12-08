@@ -25,6 +25,7 @@ export function createConfig(overrides: Partial<TorrentXConfig> = {}): TorrentXC
     ...resolveProxies(file.socks5Proxy, file.httpProxy),
     ...resolveTor(file.tor),
     ...resolveProxyFallback(file.proxyFallback),
+    ...resolveBlockAdult(file.blockAdult),
   };
 
   return {
@@ -83,6 +84,17 @@ function resolveProxyFallback(
   if (raw === "0" || raw === "false" || raw === "no") return { proxyFallback: false };
   if (raw === "1" || raw === "true" || raw === "yes") return { proxyFallback: true };
   return fileValue !== undefined ? { proxyFallback: fileValue } : {};
+}
+
+/**
+ * TORRENTX_BLOCK_ADULT=0 turns off the adult-content filter. It is on by
+ * default because the app is meant to be safe to hand to anyone.
+ */
+function resolveBlockAdult(fileValue: boolean | undefined): Partial<TorrentXConfig> {
+  const raw = process.env.TORRENTX_BLOCK_ADULT?.trim().toLowerCase();
+  if (raw === "0" || raw === "false" || raw === "no") return { blockAdult: false };
+  if (raw === "1" || raw === "true" || raw === "yes") return { blockAdult: true };
+  return { blockAdult: fileValue ?? true };
 }
 
 /**

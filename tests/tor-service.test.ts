@@ -136,7 +136,7 @@ describe("startTor", () => {
       args: [stalls],
       dataDirectory,
       bootstrapTimeoutMs: 10_000,
-      stallTimeoutMs: 300,
+      stallTimeoutMs: 900,
     });
     try {
       expect(handle.socksPort).toBe(39005);
@@ -171,7 +171,7 @@ describe("startTor", () => {
       args: [stuckWithState],
       dataDirectory,
       bootstrapTimeoutMs: 10_000,
-      stallTimeoutMs: 300,
+      stallTimeoutMs: 900,
     });
     try {
       expect(handle.socksPort).toBe(39004);

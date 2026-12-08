@@ -37,10 +37,30 @@ describe("top period helpers", () => {
   });
 
   it("parses and validates the period argument", () => {
-    expect(parseTopPeriod(undefined)).toBe("week");
+    // Opening the browse screen with no argument shows the all-time best: it
+    // is the most useful landing page and it does not change every hour.
+    expect(parseTopPeriod(undefined)).toBe("popular");
     expect(parseTopPeriod("Today")).toBe("today");
     expect(parseTopPeriod("week")).toBe("week");
-    expect(() => parseTopPeriod("decade")).toThrow(/today, week/);
+    expect(parseTopPeriod("popular")).toBe("popular");
+    // Names a person would actually type.
+    expect(parseTopPeriod("best")).toBe("popular");
+    expect(parseTopPeriod("new")).toBe("today");
+    expect(parseTopPeriod("24h")).toBe("today");
+    expect(parseTopPeriod("7d")).toBe("week");
+    expect(() => parseTopPeriod("decade")).toThrow(/popular/);
+  });
+
+  it("treats 'popular' as unbounded so an old film can still be the best", () => {
+    const ancient = createResult({
+      title: "ancient hit",
+      source: "x",
+      sourceReliability: 0.9,
+      seeders: 900,
+      uploadedAt: new Date(Date.now() - 3_000 * 86_400_000).toISOString(),
+    });
+    expect(topSlice([ancient], "popular", 10)).toHaveLength(1);
+    expect(topSlice([ancient], "today", 10)).toHaveLength(0);
   });
 });
 
@@ -79,16 +99,16 @@ describe("executeTop", () => {
     }
   });
 
-  it("defaults to the week and rejects unknown periods", async () => {
+  it("defaults to the all-time best and rejects unknown periods", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const engine = fakeEngine({});
       await executeTop(engine, undefined, { json: true });
       expect(engine.search).toHaveBeenCalledWith(
         "",
-        expect.objectContaining({ top: "week" }),
+        expect.objectContaining({ top: "popular" }),
       );
-      await expect(executeTop(engine, "decade", {})).rejects.toThrow(/today, week/);
+      await expect(executeTop(engine, "decade", {})).rejects.toThrow(/popular/);
     } finally {
       log.mockRestore();
     }

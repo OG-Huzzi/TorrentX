@@ -2,8 +2,9 @@ import { XMLParser } from "fast-xml-parser";
 import type { SearchIntent, SearchRequest, SourceAdapter } from "../types/search.js";
 import type { HttpClient } from "../services/http-client.js";
 import { parseSize } from "../utils/size.js";
+import { detectMediaType } from "../utils/text.js";
 import { NYAA_HOST } from "./mirrors.js";
-import { createResult, safeIsoDate, topSlice } from "./source-utils.js";
+import { createResult, safeIsoDate, topBudget, topSlice } from "./source-utils.js";
 
 interface NyaaItem {
   title?: string;
@@ -63,7 +64,11 @@ export function parseNyaaResults(
         seeders: Number(item["nyaa:seeders"]) || 0,
         leechers: Number(item["nyaa:leechers"]) || 0,
         uploadedAt: safeIsoDate(item.pubDate),
-        mediaType: intent.mediaType ?? "anime",
+        // Nyaa is an anime index: a result is anime unless its title says
+        // otherwise. Labeling it with the *searched* type made anime episodes
+        // pass a "Movies" filter, which is how a film browse ended up listing
+        // weekly anime releases.
+        mediaType: detectMediaType(item.title) ?? "anime",
         region: intent.region ?? "japan",
         language: intent.language,
         trusted: item["nyaa:trusted"] === "Yes",
@@ -98,6 +103,6 @@ export class NyaaAdapter implements SourceAdapter {
     }
     const xml = await this.http.text(url.toString(), request.signal);
     const mapped = parseNyaaResults(xml, request.limit, request.intent);
-    return request.top ? topSlice(mapped, request.top, request.limit) : mapped;
+    return request.top ? topSlice(mapped, request.top, topBudget(request.limit)) : mapped;
   }
 }

@@ -10,9 +10,23 @@ const QUALITY_PATTERNS = [
   "uhd",
 ] as const;
 
+/**
+ * Release qualities that are technically watchable but visibly worse than a
+ * real WEB-DL/BluRay. They are detected first so "1080p CAM" is still a CAM.
+ */
+const LOW_GRADE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["CAM", /\b(hdcam|camrip|hd-cam|webcam|cam)\b/i],
+  ["TS", /\b(hdts|telesync|ts-?rip)\b/i],
+  ["SCR", /\b(dvdscr|dvd-scr|screener|scr)\b/i],
+  ["R5", /\br5\b/i],
+];
+
 const CODEC_PATTERNS = ["av1", "x265", "h265", "hevc", "x264", "h264"] as const;
 
 export function detectQuality(title: string): string | undefined {
+  for (const [quality, pattern] of LOW_GRADE_PATTERNS) {
+    if (pattern.test(title)) return quality;
+  }
   const lower = title.toLowerCase();
   const quality = QUALITY_PATTERNS.find((candidate) => lower.includes(candidate));
   if (quality === "4k" || quality === "uhd") return "2160p";
@@ -26,12 +40,35 @@ export function detectCodec(title: string): string | undefined {
   return CODEC_PATTERNS.find((candidate) => lower.includes(candidate))?.toUpperCase();
 }
 
+/**
+ * Software releases share vocabulary with film titles ("Microsoft Office" vs
+ * "The Office", "KMS Matrix" vs "The Matrix"). Recognising them is what stops
+ * a Windows activator from outranking the show on seeder count alone.
+ */
+const SOFTWARE_PATTERNS: readonly RegExp[] = [
+  /\bmicrosoft office\b/,
+  /\boffice\s+(19|20)\d{2}\b/,
+  /\boffice\s*365\b/,
+  /\bmicrosoft\s*365\b/,
+  /\bpro\s*plus\b|\bproplus\b/,
+  /\bactivator\b|\bpre-?activated\b|\bactivated\b/,
+  /\bkeygen\b|\bkey\s*gen\b/,
+  /\bkms(?:pico|auto|tools?)?\b/,
+  /\bwindows\s+(?:7|8|8\.1|10|11|xp|vista|server)\b/,
+  /\bwin\s?(?:7|8|10|11)\b/,
+  /\bmacos\b|\bubuntu\b|\bdriverpack\b|\bdriver\s?pack\b/,
+  /\badobe\s+(?:photoshop|premiere|illustrator|after\s*effects|acrobat)\b/,
+  /\bautocad\b|\boffice\s+suite\b|\bms\s?office\b/,
+  /\bantivirus\b|\bportable\s+edition\b|\bcrack\s*only\b|\bserial\s+key\b/,
+  /\bsoftware\b/,
+];
+
 export function detectMediaType(title: string): MediaType | undefined {
   const lower = title.toLowerCase();
   if (/\bs\d{1,2}e\d{1,3}\b|\bseason\s+\d+\b/.test(lower)) return "tv";
   if (/\banime\b|\bsubsplease\b|\bdual audio\b/.test(lower)) return "anime";
   if (/\brepack\b|\bfitgirl\b|\bgame\b/.test(lower)) return "game";
-  if (/\bsoftware\b|\bmacos\b|\bwindows\b|\blinux\b/.test(lower)) return "software";
+  if (SOFTWARE_PATTERNS.some((pattern) => pattern.test(lower))) return "software";
   if (/\bdocumentary\b|\bdocu\b/.test(lower)) return "documentary";
   return undefined;
 }

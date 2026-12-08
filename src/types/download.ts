@@ -47,4 +47,14 @@ export interface DownloadManagerEvents {
   error: (item: DownloadItem) => void;
   added: (item: DownloadItem) => void;
   removed: (id: string) => void;
+  /**
+   * A download died and another copy started in its place.
+   * `deadId` is the failed download, `replacement` the new one.
+   */
+  fallback: (deadId: string, replacement: DownloadItem, reason: string) => void;
+  /**
+   * The configured folder was too full, so downloads moved to another disk.
+   * Reported rather than silent: files land somewhere the user did not pick.
+   */
+  relocated: (from: string, to: string) => void;
 }

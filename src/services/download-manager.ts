@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { statfs } from "node:fs/promises";
+import { stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { stableHash } from "../utils/hash.js";
@@ -9,6 +9,7 @@ import { actionableUri } from "./magnet-actions.js";
 import { DownloadEngine } from "./download-engine.js";
 import { DownloadStore } from "./download-store.js";
 import { resolveMaxParallelDownloads } from "./download-tuning.js";
+import { chooseDownloadDir } from "./disk-space.js";
 import { formatSize } from "../utils/size.js";
 import type {
   DownloadItem,
@@ -26,6 +27,14 @@ function defaultDownloadDir(): string {
 }
 
 /**
+ * How many other copies to try automatically. Each attempt costs the metadata
+ * timeout when a magnet is truly dead, so this is deliberately small: two
+ * alternatives is enough to ride out a lying seeder count without turning a
+ * dead film into minutes of waiting.
+ */
+const MAX_FALLBACKS = 2;
+
+/**
  * Orchestrates the download engine and persistent store.
  * Tracks active downloads directly by their unique Download ID,
  * preventing race conditions, and keeping database writes in-memory on progress ticks.
@@ -38,6 +47,8 @@ export class DownloadManager extends EventEmitter {
   private liveProgress = new Map<string, DownloadProgress>();
   /** FIFO of record ids waiting for a free download slot. */
   private queue: string[] = [];
+  /** Other copies to try automatically when a download turns out to be dead. */
+  private fallbacks = new Map<string, SearchResult[]>();
 
   constructor(downloadDir?: string) {
     super();
@@ -60,6 +71,17 @@ export class DownloadManager extends EventEmitter {
     const queued = records.filter((r) => r.status === "queued");
 
     for (const record of active) {
+      // A record whose folder is gone is abandoned, not resumable. Resuming it
+      // would recreate the folder and silently re-download a film the person
+      // has already deleted — and until it failed, the app would open on the
+      // downloads panel showing phantom progress.
+      if (!(await folderExists(record.downloadPath))) {
+        await this.store.updateRecord(record.id, {
+          status: "error",
+          errorMessage: `Download folder no longer exists: ${record.downloadPath}`,
+        });
+        continue;
+      }
       try {
         await this.resumeInEngine(record);
       } catch {
@@ -72,6 +94,13 @@ export class DownloadManager extends EventEmitter {
 
     // Respect the parallel-download cap for anything that was queued.
     for (const record of queued) {
+      if (!(await folderExists(record.downloadPath))) {
+        await this.store.updateRecord(record.id, {
+          status: "error",
+          errorMessage: `Download folder no longer exists: ${record.downloadPath}`,
+        });
+        continue;
+      }
       if (this.activeCount() < this.maxParallel) {
         this.startEngineFor(record);
       } else {
@@ -80,12 +109,64 @@ export class DownloadManager extends EventEmitter {
     }
   }
 
-  async startDownload(result: SearchResult): Promise<DownloadItem> {
+  /**
+   * Start a download, with a list of other copies to try automatically if this
+   * one turns out to be dead.
+   *
+   * Reported seeder counts lie: a torrent can advertise 900 seeders and still
+   * deliver nothing because every peer is gone. Rather than leaving someone
+   * staring at "0 B/s" — the exact failure this app exists to remove — the
+   * next-best copy starts by itself.
+   */
+  async startDownload(
+    result: SearchResult,
+    alternatives: readonly SearchResult[] = [],
+  ): Promise<DownloadItem> {
     if (result.sizeBytes && result.sizeBytes > 0) {
-      await this.assertFreeSpace(result.sizeBytes);
+      await this.ensureSpace(result.sizeBytes);
     }
     const magnet = actionableUri(result);
-    return this.startDownloadFromUri(magnet, result.title, result.source);
+    const usable = alternatives.filter((entry) => {
+      const uri = entry.magnetUri ?? entry.torrentUrl;
+      return Boolean(uri) && entry.id !== result.id;
+    });
+    const item = await this.startDownloadFromUri(magnet, result.title, result.source);
+    if (usable.length > 0) {
+      this.fallbacks.set(item.id, usable.slice(0, MAX_FALLBACKS));
+    }
+    return item;
+  }
+
+  /**
+   * Make sure there is room for this download, moving to another disk when
+   * there is not.
+   *
+   * A full system drive is the one failure a person cannot fix from inside the
+   * app. Silently continuing into a different folder is better than refusing —
+   * and the move is reported, so nothing happens behind anyone's back.
+   */
+  private async ensureSpace(requiredBytes: number): Promise<void> {
+    try {
+      await this.assertFreeSpace(requiredBytes, this.downloadDir);
+      return;
+    } catch (error) {
+      const choice = await chooseDownloadDir({
+        preferred: this.downloadDir,
+        requiredBytes,
+      }).catch(() => undefined);
+
+      if (!choice || !choice.changed || choice.freeBytes === undefined) {
+        const message =
+          error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `${message}. Free up space, or run \`torrentx setup\` to download somewhere else.`,
+        );
+      }
+
+      const previous = this.downloadDir;
+      this.downloadDir = choice.dir;
+      this.emit("relocated", previous, choice.dir);
+    }
   }
 
   async startDownloadFromUri(uri: string, customTitle?: string, source?: string): Promise<DownloadItem> {
@@ -256,14 +337,14 @@ export class DownloadManager extends EventEmitter {
   }
 
   /** Throw early when the disk cannot hold the download. */
-  private async assertFreeSpace(requiredBytes: number): Promise<void> {
+  private async assertFreeSpace(requiredBytes: number, dir = this.downloadDir): Promise<void> {
     try {
-      const stats = await statfs(this.downloadDir);
+      const stats = await statfs(dir);
       const available = Number(stats.bavail) * Number(stats.bsize);
       // Keep a small headroom so the final piece can always be written.
       if (available < requiredBytes * 1.02) {
         throw new Error(
-          `Not enough disk space: need ${formatSize(requiredBytes)}, only ${formatSize(available)} free in ${this.downloadDir}`,
+          `Not enough disk space: need ${formatSize(requiredBytes)}, only ${formatSize(available)} free in ${dir}`,
         );
       }
     } catch (error) {
@@ -339,6 +420,7 @@ export class DownloadManager extends EventEmitter {
       void this.store.updateRecord(id, patch).then(() => {
         const updated = this.store.getById(id);
         if (updated) this.emit("error", this.toItem(updated));
+        void this.tryFallback(id, err.message);
         this.promoteNext();
       });
     });
@@ -381,6 +463,35 @@ export class DownloadManager extends EventEmitter {
     );
   }
 
+  /**
+   * Move to the next-best copy after a download dies.
+   *
+   * The dead record stays in the list (marked with its error) so the history
+   * is honest; the replacement is a new download that inherits the remaining
+   * alternatives, so a chain of dead torrents still ends at a working one.
+   */
+  private async tryFallback(deadId: string, reason: string): Promise<void> {
+    const remaining = this.fallbacks.get(deadId);
+    this.fallbacks.delete(deadId);
+    if (!remaining || remaining.length === 0) return;
+
+    const [next, ...rest] = remaining;
+    if (!next) return;
+
+    try {
+      const item = await this.startDownload(next, rest);
+      this.emitFallback(deadId, item, reason);
+    } catch {
+      // The replacement could not even be added (disk, duplicate). Nothing
+      // more to try; the original error already told the user what happened.
+    }
+  }
+
+  /** Emit helper with the fallback event typed. */
+  private emitFallback(deadId: string, item: DownloadItem, reason: string): void {
+    this.emit("fallback", deadId, item, reason);
+  }
+
   private toItem(record: DownloadRecord): DownloadItem {
     return {
       ...record,
@@ -395,5 +506,15 @@ function safeDecode(value: string): string {
     return decodeURIComponent(value.replace(/\+/g, " "));
   } catch {
     return value;
+  }
+}
+
+/** Whether a download folder still exists on disk. */
+async function folderExists(path: string): Promise<boolean> {
+  try {
+    const stats = await stat(path);
+    return stats.isDirectory();
+  } catch {
+    return false;
   }
 }

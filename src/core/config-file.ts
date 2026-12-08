@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { TorrentXConfig } from "../types/config.js";
@@ -31,6 +31,41 @@ export function defaultConfigCandidates(): string[] {
     join(userConfigDir(), "config.json"),
     join(userConfigDir(), "torrentx.json"),
   ];
+}
+
+/**
+ * The file `torrentx setup` writes to. Deliberately the user's own config
+ * directory, never the current folder: the cwd could be a downloaded torrent's
+ * directory, and settings must not travel with a download.
+ */
+export function userConfigFile(): string {
+  return join(userConfigDir(), "config.json");
+}
+
+/**
+ * Merge values into the user's config file, creating it if needed.
+ *
+ * Existing keys are preserved, so running setup to change the download folder
+ * does not wipe API keys or a proxy the user configured by hand.
+ */
+export function saveUserConfig(patch: Record<string, unknown>): string {
+  const file = userConfigFile();
+  let existing: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+        existing = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // A corrupt file is replaced rather than blocking setup.
+    }
+  }
+
+  const merged = { ...existing, ...patch };
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+  return file;
 }
 
 const NUMERIC_KEYS = [
@@ -107,6 +142,11 @@ function sanitize(
   const proxyFallback = raw["proxyFallback"];
   if (typeof proxyFallback === "boolean") {
     config.proxyFallback = proxyFallback;
+  }
+
+  const blockAdult = raw["blockAdult"];
+  if (typeof blockAdult === "boolean") {
+    config.blockAdult = blockAdult;
   }
 
   const plugins = raw["plugins"];

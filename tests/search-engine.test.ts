@@ -7,6 +7,7 @@ import { SearchEngine } from "../src/core/search-engine.js";
 import { CacheService } from "../src/services/cache-service.js";
 import { SourceHealthTracker } from "../src/services/source-health.js";
 import { createResult } from "../src/sources/source-utils.js";
+import { offlineCatalog } from "./helpers/catalog.js";
 import type { SourceAdapter } from "../src/types/search.js";
 
 describe("SearchEngine", () => {
@@ -36,6 +37,8 @@ describe("SearchEngine", () => {
       [hanging],
       config,
       new CacheService(config.cacheTtlMs, directory),
+      undefined,
+      offlineCatalog(),
     );
 
     const startedAt = Date.now();
@@ -86,6 +89,8 @@ describe("SearchEngine", () => {
       [good, broken],
       config,
       new CacheService(config.cacheTtlMs, directory),
+      undefined,
+      offlineCatalog(),
     );
 
     const report = await engine.search("example", {
@@ -126,11 +131,15 @@ describe("SearchEngine", () => {
       [adapter("fast", 1, 5), adapter("slow", 20, 50)],
       config,
       new CacheService(config.cacheTtlMs, directory),
+      undefined,
+      offlineCatalog(),
     );
     const snapshots: Array<{ completed: number; titles: string[] }> = [];
 
     await engine.search(
-      "example",
+      // The titles below are "<id> result"; the relevance gate keeps results
+      // that carry the query text, so the query must be "result".
+      "result",
       { enrich: false, cache: false },
       (progress) => snapshots.push({
         completed: progress.completedSources,
@@ -163,6 +172,8 @@ describe("SearchEngine", () => {
       [flaky],
       config,
       new CacheService(config.cacheTtlMs, directory),
+      undefined,
+      offlineCatalog(),
     );
     const controller = new AbortController();
 
@@ -194,6 +205,8 @@ describe("SearchEngine", () => {
       [broken],
       config,
       new CacheService(config.cacheTtlMs, directory),
+      undefined,
+      offlineCatalog(),
     );
 
     await engine.search("example", { enrich: false, cache: false });
@@ -214,20 +227,17 @@ function waitUntilAborted(signal: AbortSignal): Promise<never> {
 
 describe("SearchEngine cancellation", () => {
   it("cancels sources at once when the search signal is already aborted", async () => {
-    let sawAborted = false;
+    let invoked = false;
     const hanging: SourceAdapter = {
       id: "hanging",
       name: "Hanging",
       reliability: 0.5,
       mediaTypes: ["other"],
       regions: ["global"],
-      async search(request) {
-        sawAborted = request.signal?.aborted === true;
+      async search() {
+        invoked = true;
         return new Promise((_resolve, reject) => {
-          if (request.signal?.aborted) reject(new DOMException("Aborted", "AbortError"));
-          request.signal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError")),
-          );
+          reject(new DOMException("Aborted", "AbortError"));
         });
       },
     };
@@ -239,6 +249,7 @@ describe("SearchEngine cancellation", () => {
       config,
       new CacheService(config.cacheTtlMs, directory),
       health,
+      offlineCatalog(),
     );
 
     const controller = new AbortController();
@@ -253,7 +264,10 @@ describe("SearchEngine cancellation", () => {
       }),
     ).rejects.toThrow(/aborted/i);
 
-    expect(sawAborted).toBe(true);
+    // A cancelled search must not reach the adapters at all: handing an
+    // already-aborted signal to a source that only observes abort listeners
+    // would hang until its timeout.
+    expect(invoked).toBe(false);
     expect(Date.now() - startedAt).toBeLessThan(1_000);
     // A cancelled run must not count against the source.
     expect(health.getLearnedReliability("hanging")).toBeUndefined();

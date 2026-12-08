@@ -199,7 +199,14 @@ describe("adapter search() with stubbed HTTP", () => {
     urls.length = 0;
     const top = await adapter.search(request({ top: "today", query: "" }));
     expect(top[0]?.seeders).toBe(42);
-    expect(urls[0]).toContain("sort_by=seeds");
+    // "today" means newest, so it sorts by when it was added…
+    expect(urls[0]).toContain("sort_by=date_added");
+
+    urls.length = 0;
+    const popular = await adapter.search(request({ top: "popular", query: "" }));
+    expect(popular[0]?.seeders).toBe(42);
+    // …while "popular" ranks by how many people actually took the film.
+    expect(urls[0]).toContain("sort_by=like_count");
   });
 
   it("eztv searches with query filter and serves top", async () => {

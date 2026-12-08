@@ -9,13 +9,15 @@ export function nextResultSort(sort: ResultSort): ResultSort {
 }
 
 export function sortResults(results: readonly SearchResult[], sort: ResultSort): SearchResult[] {
+  // "rank" means "the order the engine decided on". For a search that is the
+  // score order; for a browse page it is the interleaved source order, which
+  // re-sorting by score would destroy (one high-seeder source would take the
+  // whole page).
+  if (sort === "rank") return [...results];
   return [...results].sort((a, b) => {
     if (sort === "seeds") return b.seeders - a.seeders || b.score - a.score;
     if (sort === "size") return (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0) || b.score - a.score;
-    if (sort === "newest") {
-      return dateValue(b.uploadedAt) - dateValue(a.uploadedAt) || b.score - a.score;
-    }
-    return b.score - a.score || b.seeders - a.seeders;
+    return dateValue(b.uploadedAt) - dateValue(a.uploadedAt) || b.score - a.score;
   });
 }
 

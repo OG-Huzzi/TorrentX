@@ -4,15 +4,36 @@ import type { TopPeriod } from "../types/search.js";
 import { renderReport } from "../ui/render.js";
 import { toSearchOptions, type CliSearchOptions } from "./search.js";
 
-const PERIODS: readonly TopPeriod[] = ["today", "week"];
+const PERIODS: readonly TopPeriod[] = ["popular", "week", "today"];
+
+/**
+ * Period names a person would actually type. "best"/"all" are accepted as
+ * aliases for the all-time list because that is what the screen shows.
+ */
+const ALIASES: Record<string, TopPeriod> = {
+  popular: "popular",
+  best: "popular",
+  all: "popular",
+  alltime: "popular",
+  "all-time": "popular",
+  week: "week",
+  weekly: "week",
+  "7d": "week",
+  today: "today",
+  new: "today",
+  "24h": "today",
+};
 
 export function parseTopPeriod(raw: string | undefined): TopPeriod {
-  if (!raw) return "week";
+  // Opening the browse screen with no argument shows the all-time best: it is
+  // the most useful thing to land on and it does not change every hour.
+  if (!raw) return "popular";
   const normalized = raw.toLowerCase();
-  if ((PERIODS as readonly string[]).includes(normalized)) {
-    return normalized as TopPeriod;
-  }
-  throw new Error(`Period must be one of: ${PERIODS.join(", ")}.`);
+  const resolved = ALIASES[normalized];
+  if (resolved) return resolved;
+  throw new Error(
+    `Period must be one of: ${PERIODS.join(", ")} (aliases: best, new, 24h, 7d).`,
+  );
 }
 
 export async function executeTop(

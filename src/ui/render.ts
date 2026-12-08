@@ -20,7 +20,7 @@ export function renderReport(report: SearchReport, options: RenderOptions = {}):
   renderHeader(report);
 
   if (report.results.length === 0) {
-    console.log(theme.muted("\nNo matches passed the active filters."));
+    console.log(theme.muted(`\n${emptyMessage(report)}`));
   } else if (isMobileTerminal(options.mobile)) {
     renderMobileResults(report.results, options.selectedIndex);
   } else {
@@ -51,6 +51,28 @@ export function renderResultDetails(result: SearchResult): void {
   if (result.detailsUrl) console.log(theme.muted(`Details: ${result.detailsUrl}`));
   if (result.magnetUri) console.log(theme.muted("Magnet available"));
   else if (result.torrentUrl) console.log(theme.muted("Torrent download available"));
+}
+
+/**
+ * What to say when nothing came back.
+ *
+ * "No matches passed the active filters" tells a person nothing they can act
+ * on — it reads like they misconfigured something. The message now names the
+ * likely cause and the next step.
+ */
+export function emptyMessage(report: SearchReport): string {
+  const everySourceFailed =
+    report.sources.length > 0 && report.sources.every((source) => source.error);
+  if (everySourceFailed) {
+    return (
+      "Every source failed. Check your connection, then try again — or run\n" +
+      "`torrentx doctor` to see what TorrentX can reach."
+    );
+  }
+  return (
+    `No working copies found for "${report.query}".\n` +
+    "Try a shorter title, the original-language name, or drop a year or quality word."
+  );
 }
 
 function renderHeader(report: SearchReport): void {

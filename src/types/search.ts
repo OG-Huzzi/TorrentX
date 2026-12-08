@@ -18,11 +18,22 @@ export type Region =
 
 export interface SearchIntent {
   query: string;
+  /**
+   * The query exactly as typed, before media/region words were stripped.
+   * Catalogue lookups use this: "Squid Game" is a title, not a command.
+   */
+  rawQuery?: string;
   mediaType?: MediaType;
   region?: Region;
   language?: string;
   preferredSources: string[];
   terms: string[];
+  /** Canonical work the query resolves to (from the IMDb catalogue). */
+  canonicalTitle?: string;
+  canonicalYear?: number;
+  canonicalType?: "movie" | "series";
+  /** IMDb id of the canonical work, e.g. "tt1160419". */
+  canonicalImdbId?: string;
 }
 
 export interface SearchFilters {
@@ -46,8 +57,14 @@ export interface SearchRequest {
   top?: TopPeriod;
 }
 
-/** Browse period for top listings. */
-export type TopPeriod = "today" | "week";
+/**
+ * Browse mode for a source's own listing.
+ *
+ * - `today`: what came out in the last 24 hours
+ * - `week`: the best of the last 7 days
+ * - `popular`: the all-time best, ranked by how many people actually took it
+ */
+export type TopPeriod = "today" | "week" | "popular";
 
 export interface MediaMetadata {
   title: string;
@@ -81,6 +98,12 @@ export interface SearchResult {
   trusted: boolean;
   sourceReliability: number;
   score: number;
+  /**
+   * The source cannot report swarm health (e.g. a DHT index like BTDigg).
+   * Such rows are still worth showing — they may be the only copy of an
+   * obscure film — but they must not be treated as dead for having 0 seeders.
+   */
+  seedersUnknown?: boolean;
   metadata?: MediaMetadata;
 }
 
@@ -141,4 +164,17 @@ export interface SearchOptions extends SearchFilters {
   signal?: AbortSignal;
   /** Browse the top listings ("today" | "week") instead of searching. */
   top?: TopPeriod;
+  /**
+   * A work the caller has already chosen. The engine then skips its own
+   * catalogue lookup and searches for exactly this title — which is how the
+   * guided picker turns "I want the 2021 Dune" into an unambiguous search.
+   */
+  canonical?: CanonicalChoice;
+}
+
+export interface CanonicalChoice {
+  imdbId: string;
+  type: "movie" | "series";
+  name: string;
+  year?: number;
 }

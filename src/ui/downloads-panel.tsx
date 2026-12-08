@@ -5,6 +5,8 @@ import type { DownloadItem, DownloadStatus } from "../types/download.js";
 import { formatSize } from "../utils/size.js";
 import { truncate } from "../utils/text.js";
 import { ProgressBar } from "./progress-bar.js";
+import { isWatchable, openDownload, playableFileFor } from "../services/reveal.js";
+import { fetchSubtitleFor } from "../services/subtitle-actions.js";
 import { TUI_COLOR, TUI_ICON } from "./tui-theme.js";
 import { visibleWindow, wrapIndex } from "./tui-utils.js";
 
@@ -138,6 +140,42 @@ export function DownloadsPanel({
         void manager.toggleSeed(selected.id).then((newStatus) => {
           if (newStatus) setNotice(`Now: ${newStatus}`);
         });
+      } else if ((input === "o" || key.return) && selected) {
+        // The last step of the journey: watch what you downloaded.
+        void openDownload(selected)
+          .then(({ opened, played }) =>
+            setNotice(
+              played
+                ? `Playing ${truncate(opened.split(/[\\/]/).pop() ?? opened, 34)}`
+                : "Opened the download folder.",
+            ),
+          )
+          .catch((error: unknown) =>
+            setNotice(error instanceof Error ? error.message : String(error)),
+          );
+      } else if (input === "s" && selected) {
+        // Fetch subtitles next to the video, so a foreign film is watchable.
+        if (!isWatchable(selected)) {
+          setNotice("Subtitles can be fetched once the download finishes.");
+          return;
+        }
+        const video = playableFileFor(selected);
+        if (!video) {
+          setNotice("No video file found in that download.");
+          return;
+        }
+        setNotice("Finding subtitles…");
+        void fetchSubtitleFor(video, selected.title)
+          .then((saved) =>
+            setNotice(
+              saved
+                ? `Subtitles saved: ${truncate(saved.split(/[\\/]/).pop() ?? saved, 34)}`
+                : "No subtitles found for that one.",
+            ),
+          )
+          .catch((error: unknown) =>
+            setNotice(error instanceof Error ? error.message : String(error)),
+          );
       }
     },
     { isActive: active },
@@ -166,13 +204,13 @@ export function DownloadsPanel({
         {notice ? (
           <Text color={TUI_COLOR.good}>{notice}</Text>
         ) : (
-          <Text dimColor>p pause/resume  x cancel  t toggle seed</Text>
+          <Text dimColor>enter play  s subs  o folder  p pause  x cancel</Text>
         )}
       </Box>
       {downloads.length === 0 ? (
         <Box flexGrow={1} justifyContent="center" alignItems="center">
           <Text color={TUI_COLOR.muted}>
-            No downloads. Press Shift+D on a search result to start.
+            No downloads yet. Press D on a release to start one.
           </Text>
         </Box>
       ) : (

@@ -36,4 +36,10 @@ export interface TorrentXConfig {
    * strict unless explicitly relaxed. Download traffic is never affected.
    */
   proxyFallback?: boolean | undefined;
+  /**
+   * Hide adult releases from results. On by default: this is an app meant to
+   * be usable by anyone in the house, and a search for "amelie" should not
+   * surface pornography. Set `TORRENTX_BLOCK_ADULT=0` to turn it off.
+   */
+  blockAdult?: boolean | undefined;
 }

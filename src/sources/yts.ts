@@ -1,7 +1,7 @@
 import type { SearchRequest, SourceAdapter } from "../types/search.js";
 import type { HttpClient } from "../services/http-client.js";
 import { YTS_DOMAINS } from "./mirrors.js";
-import { createResult, raceMirrors, topSlice } from "./source-utils.js";
+import { createResult, raceMirrors, topBudget, topSlice } from "./source-utils.js";
 
 interface YtsResponse {
   data?: {
@@ -73,8 +73,14 @@ export class YtsAdapter implements SourceAdapter {
       async (domain, signal) => {
         const url = new URL(`https://${domain}/api/v2/list_movies.json`);
         if (request.top) {
-          // Top listing: most-seeded movies, filtered to the period.
-          url.searchParams.set("sort_by", "seeds");
+          // "popular" ranks by how many people actually downloaded the film,
+          // which is what makes a browse page worth opening. Sorting by
+          // date_added (the old behaviour) surfaced unknown new releases.
+          if (request.top === "popular") {
+            url.searchParams.set("sort_by", "like_count");
+          } else {
+            url.searchParams.set("sort_by", "date_added");
+          }
           url.searchParams.set("order_by", "desc");
           url.searchParams.set("limit", "100");
         } else {
@@ -86,7 +92,7 @@ export class YtsAdapter implements SourceAdapter {
         const payload = await this.http.json<YtsResponse>(url.toString(), signal);
         const mapped = mapYtsResults(payload);
         if (!request.top) return mapped;
-        return topSlice(mapped, request.top, request.limit);
+        return topSlice(mapped, request.top, topBudget(request.limit));
       },
       request.signal,
       { isEmpty: (results) => results.length === 0 },

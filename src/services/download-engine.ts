@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import type WebTorrent from "webtorrent";
 import type { Torrent } from "webtorrent";
 import type { DownloadProgress } from "../types/download.js";
+import { infoHashFromMagnet } from "../utils/magnet.js";
 import {
   resolveMetadataTimeout,
   resolveStallTimeoutMs,
@@ -87,6 +88,53 @@ export function verifyWebtorrentPatches(libDirOverride?: string): void {
 
 const DESTROY_TIMEOUT_MS = 5_000;
 
+/**
+ * Past this completion fraction, switch from rarest-first to sequential.
+ *
+ * webtorrent 3.0.21 has no endgame mode: the final pieces are each reserved by
+ * exactly one peer, so a "rarest first" download that is 96 % done can crawl
+ * at a single peer's pipeline rate (measured: 3.6 MiB/s early, 130 B/s at the
+ * tail). Sequential selection keeps the last window contiguous, which lets a
+ * peer stream it instead of the client hunting one rare block at a time.
+ */
+const ENDGAME_PROGRESS = 0.9;
+
+function applyEndgameStrategy(torrent: Torrent): void {
+  // `strategy` is read live by webtorrent on every request, so assigning it is
+  // enough — no setter or re-add required.
+  if (torrent.progress > ENDGAME_PROGRESS && torrent.strategy !== "sequential") {
+    torrent.strategy = "sequential";
+  }
+}
+
+/**
+ * Bytes that are actually on disk, counted from the completed-piece bitfield.
+ *
+ * webtorrent's `torrent.downloaded` counts in-flight partial pieces too (a
+ * local patch adds `piece.length - piece.missing`), so it overstates durable
+ * progress — measured at 16.6 MiB of 17.9 MiB reported while only 1.25 MiB
+ * had reached disk. Persisting that number makes a resumed download believe it
+ * is further along than it is.
+ */
+function verifiedBytes(torrent: Torrent): number | undefined {
+  const bitfield = torrent.bitfield;
+  const pieceLength = torrent.pieceLength;
+  const total = torrent.length;
+  if (!bitfield || !pieceLength || !total) return undefined;
+
+  const pieces = Math.ceil(total / pieceLength);
+  // Pathological torrents (millions of tiny pieces) are not worth a full scan
+  // every tick; fall back to the engine's own counter.
+  if (pieces > 200_000) return undefined;
+
+  let bytes = 0;
+  for (let index = 0; index < pieces; index += 1) {
+    if (!bitfield.get(index)) continue;
+    bytes += Math.min(pieceLength, total - index * pieceLength);
+  }
+  return bytes;
+}
+
 export interface DownloadEngineOptions {
   /** Override for tests; defaults to TORRENTX_STALL_TIMEOUT_MS (15 min). */
   stallTimeoutMs?: number;
@@ -160,6 +208,14 @@ export class DownloadEngine extends EventEmitter {
 
     const torrent = client.add(magnetOrTorrentPath, torrentAddOptions(downloadPath));
 
+    // webtorrent leaves `torrent.infoHash` empty until metadata arrives, so a
+    // caller that inspects the returned handle immediately would see "". The
+    // magnet always carries the hash, so use it as the fallback.
+    const knownHash =
+      typeof magnetOrTorrentPath === "string"
+        ? infoHashFromMagnet(magnetOrTorrentPath)
+        : undefined;
+
     this.idToTorrent.set(id, torrent);
 
     // Emit metadata once we know the torrent name/size/torrentFile bytes.
@@ -210,13 +266,14 @@ export class DownloadEngine extends EventEmitter {
       if (!torrent.destroyed) {
         this.emitProgress(id, torrent);
         this.checkStalled(id, torrent, stallTimeoutMs);
+        applyEndgameStrategy(torrent);
       } else {
         this.clearProgressInterval(id);
       }
     }, 500);
     this.intervals.set(id, timer);
 
-    return this.toHandle(torrent);
+    return this.toHandle(torrent, knownHash);
   }
 
   has(id: string): boolean {
@@ -332,7 +389,9 @@ export class DownloadEngine extends EventEmitter {
 
   private emitProgress(id: string, torrent: Torrent) {
     const total = torrent.length || 0;
-    const downloaded = torrent.downloaded ?? 0;
+    const reported = torrent.downloaded ?? 0;
+    // Prefer the bitfield count: it is what is really on disk.
+    const downloaded = verifiedBytes(torrent) ?? reported;
     const speed = torrent.downloadSpeed ?? 0;
     const remaining = total - downloaded;
     const eta = speed > 0 && remaining > 0 ? Math.ceil(remaining / speed) : -1;
@@ -340,7 +399,7 @@ export class DownloadEngine extends EventEmitter {
     const prog: DownloadProgress = {
       downloadSpeed: speed,
       uploadSpeed: torrent.uploadSpeed ?? 0,
-      progress: torrent.progress ?? 0,
+      progress: total > 0 ? Math.min(1, downloaded / total) : 0,
       downloaded,
       uploaded: torrent.uploaded ?? 0,
       total,
@@ -351,16 +410,16 @@ export class DownloadEngine extends EventEmitter {
     this.emit("progress", id, prog);
   }
 
-  private toHandle(torrent: Torrent): TorrentHandle {
+  private toHandle(torrent: Torrent, knownHash?: string): TorrentHandle {
     return {
-      infoHash: torrent.infoHash,
-      name: torrent.name || torrent.infoHash,
+      infoHash: torrent.infoHash || knownHash || "",
+      name: torrent.name || torrent.infoHash || knownHash || "unknown",
       length: torrent.length || 0,
       progress: torrent.progress || 0,
       downloadSpeed: torrent.downloadSpeed || 0,
       uploadSpeed: torrent.uploadSpeed || 0,
       uploaded: torrent.uploaded || 0,
-      downloaded: torrent.downloaded || 0,
+      downloaded: verifiedBytes(torrent) ?? (torrent.downloaded || 0),
       numPeers: torrent.numPeers || 0,
       ratio: torrent.ratio || 0,
       done: torrent.done || false,

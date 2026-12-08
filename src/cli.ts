@@ -13,11 +13,14 @@ import {
   type CliSearchOptions,
 } from "./commands/search.js";
 import { executeTop } from "./commands/top.js";
+import { executeSubs, type SubsCliOptions } from "./commands/subs.js";
+import { executeSetup } from "./commands/setup.js";
 import { createDefaultSources } from "./sources/index.js";
 import { HttpClient } from "./services/http-client.js";
 import { SourceHealthTracker } from "./services/source-health.js";
 import { startTor, type TorHandle } from "./services/tor-service.js";
 import { shouldWarmupDns, warmupDns } from "./services/dns-warmup.js";
+import { preconnectSources, shouldPreconnect } from "./services/preconnect.js";
 import type { MediaType } from "./types/search.js";
 import type { SearchEngine as SearchEngineType } from "./core/search-engine.js";
 import { runInteractive } from "./ui/interactive.js";
@@ -76,6 +79,11 @@ async function ensureRuntime(wantTor?: boolean): Promise<Runtime> {
   if (shouldWarmupDns(config)) warmupDns();
 
   const http = new HttpClient(config);
+  // Open the TCP/TLS connections now, while the person is still typing. The
+  // first search then reuses them instead of paying a handshake per source.
+  if (shouldPreconnect(config)) {
+    void preconnectSources(http).catch(() => undefined);
+  }
   if (tor) announceTorExit(http);
   await healthLoaded;
 
@@ -149,8 +157,8 @@ addSearchOptions(
 addSearchOptions(
   program
     .command("top")
-    .description("browse the top 100 without searching")
-    .argument("[period]", "today (last 24h) or week (last 7 days), default: week"),
+    .description("browse the best, newest or this week's releases without searching")
+    .argument("[period]", "popular (all-time best, default), week, or today"),
 ).action(async (period: string | undefined, options: CliSearchOptions, command: Command) => {
   const merged = command.optsWithGlobals() as CliSearchOptions;
   const { engine } = await ensureRuntime(merged.tor);
@@ -188,6 +196,29 @@ program
         `${source.id.padEnd(12)} reliability ${(source.reliability * 100).toFixed(0)}%  ${source.mediaTypes.join(", ")}`,
       );
     }
+  });
+
+program
+  .command("subs")
+  .description("find subtitles for a film or show")
+  .argument("<query...>", "film or show name")
+  .option("-l, --language <language>", "subtitle language, default en")
+  .option("-o, --out <file>", "write the best match to this .srt file")
+  .option("-n, --limit <number>", "how many candidates to list", "10")
+  .option("--json", "emit machine-readable output")
+  .action(async (query: string[], options: SubsCliOptions) => {
+    const { engine } = await ensureRuntime(false);
+    await executeSubs(engine, config, query, options);
+  });
+
+program
+  .command("setup")
+  .description("choose where downloads are saved (fixes 'not enough disk space')")
+  .option("-d, --dir <path>", "use this folder without asking")
+  .option("-y, --yes", "accept the roomiest folder without asking")
+  .option("--dry-run", "show what would be chosen, change nothing")
+  .action(async (options: { dir?: string; yes?: boolean; dryRun?: boolean }) => {
+    await executeSetup({ ...options, current: config.downloadDir });
   });
 
 program

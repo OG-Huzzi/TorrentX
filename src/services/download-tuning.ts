@@ -1,4 +1,5 @@
 import type { TorrentOptions, WebTorrentOptions } from "webtorrent";
+import { loadOrCreateDhtNodeId } from "./dht-identity.js";
 import { configuredTrackers } from "../utils/trackers.js";
 
 const DEFAULT_MAX_CONNS = 350;
@@ -107,6 +108,11 @@ export function webTorrentClientOptions(
   return {
     maxConns: tuning.maxConns,
     dht: true,
+    // Persist the DHT node id so the routing table survives restarts. Without
+    // it every launch starts with an empty table and the first 30-60 seconds
+    // of DHT are useless — which matters in a session that may only last a
+    // few minutes.
+    nodeId: loadOrCreateDhtNodeId(),
     tracker: {},
     lsd: true,
     utPex: true,

@@ -1,10 +1,17 @@
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import envPaths from "env-paths";
 import type { TorrentXConfig } from "../types/config.js";
 import { verifyWebtorrentPatches } from "../services/download-engine.js";
 import { findTorBinary, torInstallHint } from "../services/tor-service.js";
+import {
+  COMFORTABLE_FREE_BYTES,
+  bestDownloadDir,
+  measureDisks,
+  uniqueByFilesystem,
+} from "../services/disk-space.js";
+import { formatSize } from "../utils/size.js";
 
 interface Check {
   name: string;
@@ -16,7 +23,7 @@ interface Check {
  * Environmental diagnostics: answers "will TorrentX work on this machine?"
  * without touching the network. Run `torrentx doctor` when reporting issues.
  */
-export function executeDoctor(config: TorrentXConfig): void {
+export async function executeDoctor(config: TorrentXConfig): Promise<void> {
   const checks: Check[] = [];
 
   // Node.js version (package requires >= 22).
@@ -41,6 +48,27 @@ export function executeDoctor(config: TorrentXConfig): void {
 
   // Download directory writability.
   checks.push(dirCheck("download dir", config.downloadDir ?? join(homedir(), "Downloads")));
+
+  // Free space, and where else there is room — the most common reason a
+  // download refuses to start.
+  const downloadDir = config.downloadDir ?? join(homedir(), "Downloads");
+  const disks = uniqueByFilesystem(await measureDisks());
+  const home = disks.find((disk) => resolve(disk.path) === resolve(downloadDir));
+  const best = bestDownloadDir(disks);
+  const spaceNote = home
+    ? `${formatSize(home.freeBytes)} free`
+    : best
+      ? `unknown — ${best.path} has ${formatSize(best.freeBytes)}`
+      : "unknown";
+  checks.push({
+    name: "free space",
+    ok: !home || home.freeBytes >= COMFORTABLE_FREE_BYTES,
+    detail:
+      `${spaceNote}` +
+      (best && (!home || home.freeBytes < COMFORTABLE_FREE_BYTES)
+        ? `  — run \`torrentx setup\` to use ${best.path}`
+        : ""),
+  });
 
   // State directory writability (download records, cached .torrent files).
   checks.push(
@@ -75,6 +103,14 @@ export function executeDoctor(config: TorrentXConfig): void {
     console.log(`${check.ok ? "ok  " : "FAIL"}  ${check.name.padEnd(18)} ${check.detail}`);
   }
   console.log(`      ${"network".padEnd(18)} ${network}`);
+  // Behaviour that changes what a search returns; worth seeing in a bug report.
+  console.log(
+    `      ${"content filter".padEnd(18)} ${
+      config.blockAdult === false
+        ? "off — adult results are shown (TORRENTX_BLOCK_ADULT=0)"
+        : "on — adult and deceptive releases are hidden"
+    }`,
+  );
 
   if (checks.some((check) => !check.ok)) {
     process.exitCode = 1;

@@ -1,19 +1,40 @@
 import type { MediaType, Region, SearchIntent } from "../types/search.js";
 import { escapeRegExp } from "../utils/text.js";
 
-const MEDIA_ALIASES: Record<string, MediaType> = {
-  movie: "movie",
-  film: "movie",
-  tv: "tv",
-  show: "tv",
-  series: "tv",
+/**
+ * Words that are unambiguously commands, never part of a title. These are
+ * safe to strip wherever they lead the query.
+ */
+const STRONG_COMMAND_ALIASES: Record<string, MediaType> = {
   anime: "anime",
   kdrama: "tv",
+  tv: "tv",
   bollywood: "movie",
+  hollywood: "movie",
+  documentary: "documentary",
+  software: "software",
+};
+
+/**
+ * Words that are also ordinary English, so they are only a command when they
+ * lead the query *and* are followed by a real title word. "movie dune" is a
+ * command; "Game of Thrones" and "Squid Game" are titles.
+ */
+const WEAK_COMMAND_ALIASES: Record<string, MediaType> = {
+  movie: "movie",
+  film: "movie",
+  show: "tv",
+  series: "tv",
   game: "game",
   games: "game",
-  software: "software",
-  documentary: "documentary",
+};
+
+/** Words that continue a title rather than start one. */
+const CONNECTIVES = new Set(["of", "the", "a", "an", "in", "and", "or", "to", "for"]);
+
+const MEDIA_ALIASES: Record<string, MediaType> = {
+  ...WEAK_COMMAND_ALIASES,
+  ...STRONG_COMMAND_ALIASES,
 };
 
 const REGION_ALIASES: Record<string, Region> = {
@@ -62,11 +83,26 @@ export function inferSearchIntent(
   }
   const queryTerms: string[] = [];
 
-  for (const term of terms) {
+  for (const [index, term] of terms.entries()) {
     const normalized = term.toLowerCase();
     const mediaAlias = MEDIA_ALIASES[normalized];
     const regionAlias = REGION_ALIASES[normalized];
-    const consumesMediaHint = Boolean(mediaAlias && !mediaType);
+    // A media word only counts as a command when it *leads* the query and is
+    // not the start of a title. "anime frieren" is a command; "Squid Game"
+    // and "Game of Thrones" are titles — stripping every match once turned
+    // them into "squid" and "of thrones".
+    const next = terms[index + 1]?.toLowerCase();
+    const followedByTitle = next !== undefined && !CONNECTIVES.has(next);
+    const isStrong = STRONG_COMMAND_ALIASES[normalized] !== undefined;
+    const isWeak = WEAK_COMMAND_ALIASES[normalized] !== undefined;
+    // Strong words are never part of a film title, so they always strip when
+    // leading ("tv the office"). Weak words are ordinary English and only
+    // count when a real title word follows ("movie dune", not "game of …").
+    const mediaWordIsCommand =
+      index === 0 && terms.length > 1 && (isStrong || (isWeak && followedByTitle));
+    const consumesMediaHint = Boolean(mediaAlias && !mediaType && mediaWordIsCommand);
+    // Language and region words are qualifiers wherever they appear
+    // ("dune hindi" means the Hindi release of Dune).
     const consumesRegionHint = Boolean(regionAlias && !region);
     if (consumesMediaHint) mediaType = mediaAlias;
     if (consumesRegionHint) region = regionAlias;
@@ -91,6 +127,9 @@ export function inferSearchIntent(
 
   return {
     query: queryTerms.join(" ").trim() || rawQuery.trim(),
+    // Kept verbatim: the catalogue resolves titles, and "Squid Game" must be
+    // looked up as typed, not as the stripped source query.
+    rawQuery: rawQuery.trim(),
     preferredSources,
     terms,
     ...(mediaType ? { mediaType } : {}),

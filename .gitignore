@@ -18,3 +18,10 @@ torrentx.json
 .claude.json
 .opencode/
 .cursor/
+
+# Generated marketing frames (rendered from assets/frames)
+assets/video-frames/
+
+# Python bytecode from the asset renderers
+__pycache__/
+*.pyc

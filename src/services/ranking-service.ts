@@ -1,4 +1,5 @@
 import type { SearchIntent, SearchResult } from "../types/search.js";
+import { computeRelevance } from "./relevance-service.js";
 
 const QUALITY_SCORE: Record<string, number> = {
   "2160p": 9,
@@ -6,6 +7,12 @@ const QUALITY_SCORE: Record<string, number> = {
   "1080i": 5,
   "720p": 4,
   "480p": 1,
+  // Cinema recordings are watchable but strictly worse than any real release;
+  // they must never outrank a proper WEB-DL on a healthy swarm.
+  R5: -4,
+  SCR: -6,
+  TS: -8,
+  CAM: -10,
 };
 
 /**
@@ -62,6 +69,25 @@ export function scoreResult(result: SearchResult, intent: SearchIntent): number 
   const suspiciousPenalty = isSuspicious(result.title) ? -30 : 0;
   const spamPenalty = isSpam(result.title) ? -50 : 0;
 
+  // === Relevance to what was actually asked for ===
+  const relevance = computeRelevance(result.title, intent.query, intent.canonicalTitle);
+  const relevanceBonus = relevance.score * 55;
+  // A title that carries none of the significant query words is a different
+  // work that happened to rank high on swarm size alone.
+  const irrelevancePenalty = relevance.score < 0.3 ? -55 : 0;
+  // Software/game "releases" must not outrank the film or show itself — but a
+  // game that genuinely carries the resolved title ("Elden Ring" is also a
+  // film entry in the catalogue) is the right result and must not be punished.
+  const typeMismatchPenalty =
+    intent.canonicalType &&
+    !relevance.phrase &&
+    (result.mediaType === "software" || result.mediaType === "game")
+      ? -90
+      : 0;
+  // A release that states a different year than the resolved film is usually a
+  // different film with a similar name.
+  const yearPenalty = yearConsistencyPenalty(result.title, intent.canonicalYear);
+
   // === Freshness ===
   const freshness = freshnessScore(result.uploadedAt);
 
@@ -86,6 +112,10 @@ export function scoreResult(result: SearchResult, intent: SearchIntent): number 
       deadPenalty +
       suspiciousPenalty +
       spamPenalty +
+      relevanceBonus +
+      irrelevancePenalty +
+      typeMismatchPenalty +
+      yearPenalty +
       freshness +
       langScore +
       sizeSanity
@@ -105,7 +135,27 @@ export function rankResults(results: SearchResult[], intent: SearchIntent): Sear
  * - Very old upload with few seeders = likely abandoned
  * - Extremely low seeder/leecher ratio = dying swarm
  */
+/**
+ * Penalise a release that states a year other than the one the query resolved
+ * to. A title with no year, or a multi-film pack that includes the right year,
+ * is left alone — only a clearly different single year is evidence of a
+ * different work ("X Art 2013 … Amelie" for the 2001 film).
+ */
+export function yearConsistencyPenalty(title: string, canonicalYear?: number): number {
+  if (!canonicalYear) return 0;
+  const years = [...title.matchAll(/\b(19\d{2}|20\d{2})\b/g)].map((match) =>
+    Number.parseInt(match[1]!, 10),
+  );
+  if (years.length === 0) return 0;
+  if (years.includes(canonicalYear)) return 0;
+  return -20;
+}
+
 function computeDeadPenalty(result: SearchResult): number {
+  // A DHT-only index cannot report swarm health. Treat it as unverified
+  // rather than dead, so a rare film still surfaces — just below every row
+  // that has a live seeder count.
+  if (result.seedersUnknown) return -6;
   if (result.seeders === 0) return -30;
   if (result.seeders <= 2 && result.leechers === 0) return -12;
 

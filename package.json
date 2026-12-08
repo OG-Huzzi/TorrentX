@@ -1,7 +1,7 @@
 {
   "name": "torrentx",
-  "version": "0.3.0",
-  "description": "Fast, adaptive torrent meta-search for every terminal.",
+  "version": "0.4.0",
+  "description": "Find any film or show from your terminal, and actually download it.",
   "type": "module",
   "bin": {
     "torrentx": "./dist/cli.js"
@@ -36,7 +36,8 @@
     "tui",
     "termux",
     "anime",
-    "movies"
+    "movies",
+    "subtitles"
   ],
   "license": "MIT",
   "overrides": {
@@ -68,5 +69,13 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.48.0",
     "vitest": "^5.0.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MicroTools-Hub/TorrentX.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MicroTools-Hub/TorrentX/issues"
+  },
+  "homepage": "https://github.com/MicroTools-Hub/TorrentX#readme"
 }

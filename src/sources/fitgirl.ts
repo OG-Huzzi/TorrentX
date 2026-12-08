@@ -2,7 +2,7 @@ import type { SearchRequest, SourceAdapter } from "../types/search.js";
 import type { HttpClient } from "../services/http-client.js";
 import { decodeEntities } from "../utils/text.js";
 import { FITGIRL_HOST } from "./mirrors.js";
-import { createResult, safeIsoDate, topSlice } from "./source-utils.js";
+import { createResult, safeIsoDate, topBudget, topSlice } from "./source-utils.js";
 
 /**
  * FitGirl Repacks Adapter.
@@ -35,7 +35,7 @@ export class FitGirlAdapter implements SourceAdapter {
     const xml = await this.http.text(url, request.signal);
 
     const mapped = parseFitgirlResults(xml, request.top ? 100 : request.limit);
-    return request.top ? topSlice(mapped, request.top, request.limit) : mapped;
+    return request.top ? topSlice(mapped, request.top, topBudget(request.limit)) : mapped;
   }
 }
 

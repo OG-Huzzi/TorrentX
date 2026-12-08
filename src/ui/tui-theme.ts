@@ -24,14 +24,18 @@ export const TUI_ICON = {
 
 const SOURCE_COLORS: Record<string, string> = {
   yts: TUI_COLOR.good,
+  torrentio: TUI_COLOR.accentBright,
   nyaa: TUI_COLOR.accentBright,
   eztv: TUI_COLOR.warn,
   fitgirl: "#d8a0ff",
   piratebay: TUI_COLOR.blue,
   bitsearch: "#c792ea",
   limetorrents: "#c3e88d",
+  "torrents-csv": "#8be9c4",
+  btdig: "#e0a458",
   subsplease: TUI_COLOR.accent,
   torrentgalaxy: "#4ecdc4",
+  fmhy: TUI_COLOR.muted,
 };
 
 export function sourceColor(source: string): string {
@@ -41,14 +45,18 @@ export function sourceColor(source: string): string {
 export function sourceTag(source: string): string {
   const tags: Record<string, string> = {
     yts: "YTS",
+    torrentio: "T-IO",
     nyaa: "NYAA",
     eztv: "EZTV",
     fitgirl: "FG",
     piratebay: "TPB",
     bitsearch: "BIT",
     limetorrents: "LIME",
+    "torrents-csv": "CSV",
+    btdig: "DHT",
     subsplease: "SP",
     torrentgalaxy: "TGX",
+    fmhy: "FMHY",
   };
   return tags[source.toLowerCase()] ?? source.slice(0, 6).toUpperCase();
 }

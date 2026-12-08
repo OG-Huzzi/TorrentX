@@ -11,12 +11,16 @@ export function periodMs(period: TopPeriod): number {
  * Whether an ISO timestamp falls inside the top-listing period. Items with
  * no parseable date are kept (sites without date metadata still contribute
  * their most-seeded entries).
+ *
+ * "popular" is deliberately unbounded: it ranks by how many people took the
+ * torrent, so an old film that everyone wants belongs in it.
  */
 export function withinPeriod(
   iso: string | undefined,
   period: TopPeriod,
   now = Date.now(),
 ): boolean {
+  if (period === "popular") return true;
   if (!iso) return true;
   const time = Date.parse(iso);
   if (Number.isNaN(time)) return true;
@@ -33,6 +37,18 @@ export function topSlice<T extends { seeders: number; uploadedAt?: string }>(
     .filter((result) => withinPeriod(result.uploadedAt, top))
     .sort((a, b) => b.seeders - a.seeders)
     .slice(0, limit);
+}
+
+/**
+ * How many releases a source should return in browse mode.
+ *
+ * The engine collapses releases into one row per film, so a source that trims
+ * to the requested row count first hands over far too few films: "top 8"
+ * became 8 torrents of 2 films. Sources return a generous pool and let the
+ * engine do the collapsing and the final trim.
+ */
+export function topBudget(limit: number): number {
+  return Math.max(limit * 8, 100);
 }
 
 export function createResult(input: {
@@ -53,6 +69,7 @@ export function createResult(input: {
   mediaType?: MediaType | undefined;
   region?: Region | undefined;
   trusted?: boolean | undefined;
+  seedersUnknown?: boolean | undefined;
 }): SearchResult {
   const identity = input.magnetUri ?? input.torrentUrl ?? input.detailsUrl ?? input.title;
   return {
@@ -64,6 +81,7 @@ export function createResult(input: {
     leechers: peerCount(input.leechers),
     trusted: input.trusted ?? true,
     score: 0,
+    ...(input.seedersUnknown ? { seedersUnknown: true } : {}),
     ...optional("quality", input.quality ?? detectQuality(input.title)),
     ...optional("codec", input.codec ?? detectCodec(input.title)),
     ...optional("mediaType", input.mediaType ?? detectMediaType(input.title)),

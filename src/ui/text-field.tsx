@@ -1,5 +1,5 @@
 import { Text, useInput } from "ink";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TUI_COLOR } from "./tui-theme.js";
 
 interface TextFieldProps {
@@ -23,12 +23,36 @@ export function TextField({
 }: TextFieldProps) {
   const [cursor, setCursor] = useState(value.length);
 
+  /**
+   * The latest value and cursor, readable from the key handler.
+   *
+   * `useInput` closes over the values of the render it was registered in. A
+   * paste (or fast typing) delivers several keys before React re-renders, so
+   * every one of those handlers would edit the same stale value and all but
+   * the last keystroke would be lost. Keeping a ref makes each keystroke build
+   * on the previous one regardless of render timing.
+   */
+  const valueRef = useRef(value);
+  const cursorRef = useRef(cursor);
+  valueRef.current = value;
+  cursorRef.current = cursor;
+
   useEffect(() => setCursor((current) => Math.min(current, value.length)), [value]);
+
+  const commit = (next: string, nextCursor: number) => {
+    valueRef.current = next;
+    cursorRef.current = nextCursor;
+    setCursor(nextCursor);
+    onChange(next);
+  };
 
   useInput(
     (input, key) => {
+      const current = valueRef.current;
+      const at = cursorRef.current;
+
       if (key.return) {
-        onSubmit(value);
+        onSubmit(current);
         return;
       }
       if (key.escape) {
@@ -36,48 +60,45 @@ export function TextField({
         return;
       }
       if (key.leftArrow || (key.ctrl && input === "b")) {
-        setCursor((current) => Math.max(0, current - 1));
+        setCursor(Math.max(0, at - 1));
+        cursorRef.current = Math.max(0, at - 1);
         return;
       }
       if (key.rightArrow || (key.ctrl && input === "f")) {
-        setCursor((current) => Math.min(value.length, current + 1));
+        const next = Math.min(current.length, at + 1);
+        setCursor(next);
+        cursorRef.current = next;
         return;
       }
       if (key.ctrl && input === "a") {
         setCursor(0);
+        cursorRef.current = 0;
         return;
       }
       if (key.ctrl && input === "e") {
-        setCursor(value.length);
+        setCursor(current.length);
+        cursorRef.current = current.length;
         return;
       }
       if (key.ctrl && input === "u") {
-        onChange(value.slice(cursor));
-        setCursor(0);
+        commit(current.slice(at), 0);
         return;
       }
       if (key.ctrl && input === "w") {
-        const before = value.slice(0, cursor);
+        const before = current.slice(0, at);
         const start = before.search(/\S+\s*$/);
-        if (start >= 0) {
-          onChange(value.slice(0, start) + value.slice(cursor));
-          setCursor(start);
-        }
+        if (start >= 0) commit(current.slice(0, start) + current.slice(at), start);
         return;
       }
       if (key.backspace || key.delete) {
-        if (cursor > 0) {
-          onChange(value.slice(0, cursor - 1) + value.slice(cursor));
-          setCursor((current) => current - 1);
-        }
+        if (at > 0) commit(current.slice(0, at - 1) + current.slice(at), at - 1);
         return;
       }
       if (key.ctrl || key.meta || !input) return;
       // eslint-disable-next-line no-control-regex -- intentionally strips control chars from pasted input
       const printable = input.replace(/[\x00-\x1f\x7f]/g, "");
       if (!printable) return;
-      onChange(value.slice(0, cursor) + printable + value.slice(cursor));
-      setCursor((current) => current + printable.length);
+      commit(current.slice(0, at) + printable + current.slice(at), at + printable.length);
     },
     { isActive: active },
   );
