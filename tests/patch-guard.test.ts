@@ -144,4 +144,28 @@ describe("ensureWebtorrentPatches", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("patches simple-peer lite.js so missing node_datachannel does not crash import", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "torrentx-peer-patch-"));
+    try {
+      await writeFile(
+        join(dir, "lite.js"),
+        "import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } from 'webrtc-polyfill'\n",
+        "utf8",
+      );
+      const { applyWebtorrentPatchesSync } = await import("../scripts/webtorrent-patches.mjs");
+      const results = applyWebtorrentPatchesSync(
+        await makeLibDir(PATCHED_TORRENT, PATCHED_PEER),
+        undefined,
+        dir,
+      );
+      expect(results.some((r) => r.file === "lite.js" && r.status === "patched")).toBe(true);
+      const { readFileSync } = await import("node:fs");
+      const patched = readFileSync(join(dir, "lite.js"), "utf8");
+      expect(patched).toContain("await import('webrtc-polyfill')");
+      expect(patched).toContain("try {");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

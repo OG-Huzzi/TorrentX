@@ -155,6 +155,20 @@ export const TRACKER_PATCHES = [
   },
 ];
 
+export const SIMPLE_PEER_PATCHES = [
+  {
+    name: "simple-peer optional webrtc-polyfill",
+    file: "lite.js",
+    broken: `import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } from 'webrtc-polyfill'`,
+    fixed: `// Load WebRTC lazily: node-datachannel's native addon may be absent when
+// install lifecycle scripts were skipped (e.g. npx with ignore-scripts=true).
+let RTCPeerConnection, RTCSessionDescription, RTCIceCandidate
+try {
+  ({ RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } = await import('webrtc-polyfill'))
+} catch {}`,
+  },
+];
+
 function applyPatchesToMap(files, patches) {
   const results = [];
   const modified = new Set();
@@ -177,7 +191,7 @@ function applyPatchesToMap(files, patches) {
   return { results, modified };
 }
 
-export async function applyWebtorrentPatches(libDir, trackerClientDir) {
+export async function applyWebtorrentPatches(libDir, trackerClientDir, simplePeerDir) {
   const files = new Map();
   for (const { file } of WEBTORRENT_PATCHES) {
     if (!files.has(file)) {
@@ -203,10 +217,24 @@ export async function applyWebtorrentPatches(libDir, trackerClientDir) {
     }
     results.push(...trackerApplied.results);
   }
+
+  if (simplePeerDir) {
+    const peerFiles = new Map();
+    for (const { file } of SIMPLE_PEER_PATCHES) {
+      if (!peerFiles.has(file)) {
+        peerFiles.set(file, await readFile(new URL(file, simplePeerDir), "utf8"));
+      }
+    }
+    const peerApplied = applyPatchesToMap(peerFiles, SIMPLE_PEER_PATCHES);
+    for (const file of peerApplied.modified) {
+      await writeFile(new URL(file, simplePeerDir), peerFiles.get(file), "utf8");
+    }
+    results.push(...peerApplied.results);
+  }
   return results;
 }
 
-export function applyWebtorrentPatchesSync(libDirPath, trackerClientDirPath) {
+export function applyWebtorrentPatchesSync(libDirPath, trackerClientDirPath, simplePeerDirPath) {
   const files = new Map();
   for (const { file } of WEBTORRENT_PATCHES) {
     if (!files.has(file)) {
@@ -231,6 +259,20 @@ export function applyWebtorrentPatchesSync(libDirPath, trackerClientDirPath) {
       writeFileSync(join(trackerClientDirPath, file), trackerFiles.get(file), "utf8");
     }
     results.push(...trackerApplied.results);
+  }
+
+  if (simplePeerDirPath) {
+    const peerFiles = new Map();
+    for (const { file } of SIMPLE_PEER_PATCHES) {
+      if (!peerFiles.has(file)) {
+        peerFiles.set(file, readFileSync(join(simplePeerDirPath, file), "utf8"));
+      }
+    }
+    const peerApplied = applyPatchesToMap(peerFiles, SIMPLE_PEER_PATCHES);
+    for (const file of peerApplied.modified) {
+      writeFileSync(join(simplePeerDirPath, file), peerFiles.get(file), "utf8");
+    }
+    results.push(...peerApplied.results);
   }
   return results;
 }

@@ -17,23 +17,31 @@ import { applyWebtorrentPatches } from "./webtorrent-patches.mjs";
  */
 function resolvePatchDirs() {
   const webtorrentEntry = createRequire(import.meta.url).resolve("webtorrent");
+  const webtorrentRequire = createRequire(webtorrentEntry);
   const libDir = pathToFileURL(`${join(dirname(webtorrentEntry), "lib")}/`);
   let trackerClientDir;
   try {
-    const trackerEntry = createRequire(webtorrentEntry).resolve("bittorrent-tracker");
+    const trackerEntry = webtorrentRequire.resolve("bittorrent-tracker");
     trackerClientDir = pathToFileURL(`${join(dirname(trackerEntry), "lib", "client")}/`);
   } catch {
     trackerClientDir = undefined;
   }
-  return { libDir, trackerClientDir };
+  let simplePeerDir;
+  try {
+    const peerEntry = webtorrentRequire.resolve("@thaunknown/simple-peer/lite.js");
+    simplePeerDir = pathToFileURL(`${dirname(peerEntry)}/`);
+  } catch {
+    simplePeerDir = undefined;
+  }
+  return { libDir, trackerClientDir, simplePeerDir };
 }
 
 // Intentionally exit 0 even when patches cannot be applied: a broken npm
 // install is worse than an unpatched dependency, and DownloadEngine self-heals
 // or fails fast at runtime when the patches are missing.
 try {
-  const { libDir, trackerClientDir } = resolvePatchDirs();
-  const results = await applyWebtorrentPatches(libDir, trackerClientDir);
+  const { libDir, trackerClientDir, simplePeerDir } = resolvePatchDirs();
+  const results = await applyWebtorrentPatches(libDir, trackerClientDir, simplePeerDir);
   for (const { name, status } of results) {
     if (status === "already_patched") {
       console.log(`webtorrent: ${name} — already patched.`);

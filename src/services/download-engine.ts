@@ -51,6 +51,7 @@ const PATCH_MARKERS: ReadonlyArray<{ file: string; marker: string }> = [
 ];
 
 const TRACKER_MARKER = "aborting during destroy() rejects arrayBuffer()";
+const SIMPLE_PEER_MARKER = "await import('webrtc-polyfill')";
 
 let patchesVerified: boolean | null = null;
 
@@ -67,6 +68,17 @@ function resolveTrackerClientDir(): string | undefined {
     const webtorrentEntry = require.resolve("webtorrent");
     const trackerEntry = createRequire(webtorrentEntry).resolve("bittorrent-tracker");
     return join(dirname(trackerEntry), "lib", "client");
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveSimplePeerDir(): string | undefined {
+  try {
+    const require = createRequire(import.meta.url);
+    const webtorrentEntry = require.resolve("webtorrent");
+    const peerEntry = createRequire(webtorrentEntry).resolve("@thaunknown/simple-peer/lite.js");
+    return dirname(peerEntry);
   } catch {
     return undefined;
   }
@@ -105,6 +117,17 @@ export function verifyWebtorrentPatches(libDirOverride?: string): void {
           );
         }
       }
+      const peerDir = resolveSimplePeerDir();
+      if (peerDir) {
+        const peerFile = join(peerDir, "lite.js");
+        const peerSource = readFileSync(peerFile, "utf8").replace(/\s+/g, " ");
+        if (!peerSource.includes(SIMPLE_PEER_MARKER)) {
+          throw new Error(
+            "webtorrent patches are missing from " +
+              `${peerFile}. Downloads fail when node-datachannel is unavailable.`,
+          );
+        }
+      }
     }
     patchesVerified = true;
   } catch (error) {
@@ -133,6 +156,7 @@ export function ensureWebtorrentPatches(libDirOverride?: string): void {
       applyWebtorrentPatchesSync(
         resolveWebtorrentLibDir(libDirOverride),
         libDirOverride ? undefined : resolveTrackerClientDir(),
+        libDirOverride ? undefined : resolveSimplePeerDir(),
       );
     } catch (patchError) {
       throw new Error(

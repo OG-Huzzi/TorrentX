@@ -4,7 +4,7 @@
   "description": "Find any film or show from your terminal, and actually download it.",
   "type": "module",
   "bin": {
-    "torrentx": "./dist/cli.js"
+    "torrentx": "dist/cli.js"
   },
   "files": [
     "dist",

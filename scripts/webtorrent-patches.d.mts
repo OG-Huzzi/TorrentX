@@ -7,4 +7,5 @@ export interface WebtorrentPatchResult {
 export function applyWebtorrentPatchesSync(
   libDirPath: string,
   trackerClientDirPath?: string,
+  simplePeerDirPath?: string,
 ): WebtorrentPatchResult[];
