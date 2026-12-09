@@ -213,7 +213,7 @@ export function DownloadsPanel({
       {downloads.length === 0 ? (
         <Box flexGrow={1} justifyContent="center" alignItems="center">
           <Text color={TUI_COLOR.muted}>
-            No downloads yet. Press D on a release to start one.
+            No downloads yet. Press d on a release to start one.
           </Text>
         </Box>
       ) : (

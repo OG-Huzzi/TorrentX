@@ -8,7 +8,10 @@
   },
   "files": [
     "dist",
-    "scripts",
+    "scripts/patch-webtorrent.mjs",
+    "scripts/webtorrent-patches.mjs",
+    "scripts/webtorrent-patches.d.mts",
+    "scripts/tool.mjs",
     "README.md",
     "LICENSE"
   ],

@@ -4,10 +4,6 @@
 
 Type a name. Pick the film. Pick a copy. It downloads. That's the whole app.
 
-![TorrentX demo](assets/torrentx-demo.gif)
-
-![TorrentX release picker](assets/shot-hero.png)
-
 Under that simplicity is a meta-search that asks **thirteen indexes at once**, resolves what you typed to the exact film using IMDb-backed metadata, filters out the junk (Windows activators, CAM rips, 900 KB "movies"), and ranks what is left by whether it will *actually download right now*.
 
 ```
@@ -28,15 +24,27 @@ Under that simplicity is a meta-search that asks **thirteen indexes at once**, r
 
 ## Get started
 
-1. Install Node 22 or newer (from [nodejs.org](https://nodejs.org)) — it's all TorrentX needs.
-2. Open your terminal.
-3. Start it:
+1. **Quickest (`npx`)** — requires Node 22+:
 
    ```bash
    npx torrentx
    ```
 
-That is the only thing you type. TorrentX opens on a search bar. Press `?` at any time for the key guide.
+2. **Global install (npm)**:
+
+   ```bash
+   npm install -g torrentx
+   torrentx
+   ```
+
+3. **Homebrew (macOS / Linux)**:
+
+   ```bash
+   brew tap TheOGHuzzi/torrentx https://github.com/TheOGHuzzi/TorrentX
+   brew install torrentx
+   ```
+
+That is the only thing you type. TorrentX opens on a search bar. Press `?` at any time for the key guide (`d` downloads directly inside TorrentX, `o` opens in an external torrent client like qBittorrent, and `Ctrl+D` opens Downloads from anywhere).
 
 ---
 
@@ -168,6 +176,14 @@ torrentx dl --json
 
 # Route any command through the built-in Tor connection
 torrentx search "dune" --tor
+
+# Lock downloads & searches to your VPN interface (fail-closed kill switch)
+torrentx --vpn
+torrentx --vpn --vpn-interface tun0
+
+# Torznab indexer server for Prowlarr, Sonarr, and Radarr (*arr stack)
+torrentx serve
+torrentx serve --port 9696 --host 0.0.0.0 --api-key mysecretkey
 
 # Subtitles (no API key needed)
 torrentx subs "parasite"
@@ -318,27 +334,34 @@ Run `torrentx doctor`. If it reports the site as blocked, use Tor or a proxy (ab
 
 ---
 
+### *arr stack integration (Prowlarr, Sonarr, Radarr)
+
+TorrentX includes a built-in **Torznab XML API server** so you can plug its 13-index meta-search directly into **Prowlarr**, **Sonarr**, or **Radarr**:
+
+```bash
+torrentx serve --port 9696 --api-key your-secret-key
+```
+
+Then in Prowlarr / Sonarr / Radarr → **Indexers → Add Indexer → Generic Torznab**:
+
+* **URL**: `http://127.0.0.1:9696`
+* **API Path**: `/api`
+* **API Key**: `your-secret-key` (omit if you started `torrentx serve` without `--api-key`)
+
+Supports `?t=caps`, `?t=search`, `?t=movie` (with `imdbid` resolution), `?t=tvsearch` (with `season`, `ep`, and `imdbid`), and empty-query indexer tests. Pass `--vpn` or `--tor` to `torrentx serve` to protect server traffic too.
+
+### VPN kill switch
+
+Use `--vpn` (or `"vpnInterface": "auto"` / `$env:TORRENTX_VPN_INTERFACE="tun0"`) to bind TorrentX to your active VPN interface. If the VPN drops mid-session, searches fail closed and active downloads pause automatically instead of leaking over your regular connection.
+
+---
+
 ## Contributing
 
 ```bash
 npm install
 npm run dev          # run from source
-npm run check        # typecheck + lint + tests + build
-```
-
-`npm run check` must be green before a change is proposed.
-
-Handy scripts used while developing this app:
-
-```bash
-node node_modules/tsx/dist/cli.mjs scripts/live-check.ts "dune"   # per-source health against the live network
-node node_modules/tsx/dist/cli.mjs scripts/catalog-check.ts dune   # what a query resolves to
-node node_modules/tsx/dist/cli.mjs scripts/tui-shot.tsx dune       # render the guided flow as text
-node node_modules/tsx/dist/cli.mjs scripts/browse-shot.tsx         # render the browse screen as text
-node node_modules/tsx/dist/cli.mjs scripts/warm-bench.ts dune      # measure cold vs pre-connected latency
-node node_modules/tsx/dist/cli.mjs scripts/download-check.ts       # prove the download engine moves bytes
-node node_modules/tsx/dist/cli.mjs scripts/e2e-check.ts "the matrix" # search → pick → real bytes on disk
-node node_modules/tsx/dist/cli.mjs scripts/subs-check.ts           # find + fetch + save subtitles
+npm run build        # compile dist/
 ```
 
 ---

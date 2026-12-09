@@ -497,11 +497,12 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
       void performAction("copy");
       return;
     }
-    if (input === "D" && downloadManager && selected) {
-      download(selected);
+    if ((input === "d" || input === "D") && selected) {
+      if (downloadManager) download(selected);
+      else void performAction("open");
       return;
     }
-    if (input === "d" || input === "o") {
+    if (input === "o") {
       void performAction("open");
       return;
     }
@@ -509,7 +510,10 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
       void performAction("export");
       return;
     }
-    if (screen === "detail") return;
+    if (screen === "detail") {
+      if (key.return && selected && downloadManager) download(selected);
+      return;
+    }
     if (input === "s") {
       setSort((current) => nextResultSort(current));
       return;

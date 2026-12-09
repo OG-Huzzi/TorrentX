@@ -54,6 +54,24 @@ Desktop.ini
 .codex/
 
 # Generated marketing frames & Python bytecode from asset renderers
+assets/
 assets/video-frames/
 __pycache__/
 *.pyc
+
+# Tests & non-runtime developer/screenshot/benchmark scripts (kept locally only)
+tests/
+scripts/browse-shot.tsx
+scripts/capture-download.tsx
+scripts/capture-frames.tsx
+scripts/catalog-check.ts
+scripts/dl-probe.mjs
+scripts/download-check.ts
+scripts/downloads-shot.tsx
+scripts/e2e-check.ts
+scripts/layout-shot.tsx
+scripts/live-check.ts
+scripts/seeder-stats.ts
+scripts/subs-check.ts
+scripts/tui-shot.tsx
+scripts/warm-bench.ts

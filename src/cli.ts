@@ -15,6 +15,8 @@ import {
 import { executeTop } from "./commands/top.js";
 import { executeSubs, type SubsCliOptions } from "./commands/subs.js";
 import { executeSetup } from "./commands/setup.js";
+import { executeServe, type ServeCliOptions } from "./commands/serve.js";
+import { CinemetaClient } from "./sources/cinemeta.js";
 import { createDefaultSources } from "./sources/index.js";
 import { HttpClient } from "./services/http-client.js";
 import { SourceHealthTracker } from "./services/source-health.js";
@@ -41,6 +43,7 @@ const healthLoaded = healthTracker.load();
 interface Runtime {
   engine: SearchEngineType;
   sources: ReturnType<typeof createDefaultSources>;
+  http: HttpClient;
 }
 
 let runtime: Runtime | undefined;
@@ -102,6 +105,7 @@ async function ensureRuntime(
   runtime = {
     engine: new SearchEngine(sources, config, undefined, healthTracker),
     sources,
+    http,
   };
   return runtime;
 }
@@ -264,6 +268,21 @@ program
   .description("list current and completed downloads")
   .option("--json", "output as JSON")
   .action((opts: { json?: boolean }) => executeDownloadsList(opts));
+
+program
+  .command("serve")
+  .description("run a Torznab XML indexer server for Prowlarr, Sonarr, and Radarr")
+  .option("-p, --port <number>", "port to listen on", "9696")
+  .option("-H, --host <address>", "host interface to bind to", "127.0.0.1")
+  .option("--api-key <key>", "optional API key required in ?apikey= or X-Api-Key")
+  .option("--tor", "route source requests through Tor")
+  .option("--vpn", "enable VPN kill switch (fail closed if VPN drops)")
+  .option("--vpn-interface <name>", "pin VPN kill switch to a specific interface")
+  .action(async (opts: ServeCliOptions) => {
+    const rt = await ensureRuntime(opts.tor, opts.vpn, opts.vpnInterface);
+    const cinemeta = new CinemetaClient(rt.http);
+    await executeServe({ engine: rt.engine, cinemeta }, opts);
+  });
 
 program.configureOutput({
   outputError: (message, write) => write(`torrentx: ${message}`),

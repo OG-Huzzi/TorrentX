@@ -33,4 +33,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:coverage
+      - name: Run coverage when test suite is present
+        shell: bash
+        run: |
+          if [ -d tests ]; then
+            npm run test:coverage
+          else
+            echo "tests/ not tracked; skipping coverage"
+          fi

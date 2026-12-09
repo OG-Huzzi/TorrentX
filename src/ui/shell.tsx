@@ -209,10 +209,10 @@ export const Footer = memo(function Footer({
         : screen === "releases"
           ? `↑↓ choose   enter download   esc back${dlHint}   ? keys`
           : screen === "detail"
-            ? `esc back   d open   y copy   e export${dlHint}   ? keys`
+            ? `${hasDownloads ? "d/enter download   " : ""}esc back   o external   y copy   e export${dlHint}   ? keys`
             : compact
-              ? `up/down move   D download   d open   / search   c category${dlHint}   ?`
-              : `up/down move   D download   enter details   d open   y copy   s sort   / search${dlHint}   ? keys`;
+              ? `up/down move   d download   o external   / search   c category${dlHint}   ?`
+              : `up/down move   d download   enter details   o external   y copy   s sort   / search${dlHint}   ? keys`;
   return (
     <Box height={1}>
       <Text wrap="truncate-end" color={busy ? TUI_COLOR.warn : TUI_COLOR.muted}>

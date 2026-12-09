@@ -54,8 +54,8 @@ export function HelpView({
             <Text><Text color={TUI_COLOR.accent}>enter (empty)</Text><Text dimColor>  Browse best</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>t</Text><Text dimColor>  Browse: best / week / new</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>s</Text><Text dimColor>  Sort the list</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>D (shift)</Text><Text dimColor>  Download this release</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>d or o</Text><Text dimColor>  Open in torrent client</Text></Text>
+            <Text><Text color={TUI_COLOR.accent}>d (or D)</Text><Text dimColor>  Download in TorrentX</Text></Text>
+            <Text><Text color={TUI_COLOR.accent}>o</Text><Text dimColor>  Open in external client</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>y or m</Text><Text dimColor>  Copy magnet</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>w / ^d</Text><Text dimColor>  Downloads (from anywhere)</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>q</Text><Text dimColor>  Quit</Text></Text>
