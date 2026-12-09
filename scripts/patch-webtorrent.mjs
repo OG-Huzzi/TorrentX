@@ -15,16 +15,25 @@ import { applyWebtorrentPatches } from "./webtorrent-patches.mjs";
  * consumer install (`npx torrentx`, `npm i -g torrentx`) npm hoists it to the
  * top-level node_modules, beside torrentx rather than inside it.
  */
-function resolveLibDir() {
-  const entry = createRequire(import.meta.url).resolve("webtorrent");
-  return pathToFileURL(`${join(dirname(entry), "lib")}/`);
+function resolvePatchDirs() {
+  const webtorrentEntry = createRequire(import.meta.url).resolve("webtorrent");
+  const libDir = pathToFileURL(`${join(dirname(webtorrentEntry), "lib")}/`);
+  let trackerClientDir;
+  try {
+    const trackerEntry = createRequire(webtorrentEntry).resolve("bittorrent-tracker");
+    trackerClientDir = pathToFileURL(`${join(dirname(trackerEntry), "lib", "client")}/`);
+  } catch {
+    trackerClientDir = undefined;
+  }
+  return { libDir, trackerClientDir };
 }
 
 // Intentionally exit 0 even when patches cannot be applied: a broken npm
 // install is worse than an unpatched dependency, and DownloadEngine self-heals
 // or fails fast at runtime when the patches are missing.
 try {
-  const results = await applyWebtorrentPatches(resolveLibDir());
+  const { libDir, trackerClientDir } = resolvePatchDirs();
+  const results = await applyWebtorrentPatches(libDir, trackerClientDir);
   for (const { name, status } of results) {
     if (status === "already_patched") {
       console.log(`webtorrent: ${name} — already patched.`);

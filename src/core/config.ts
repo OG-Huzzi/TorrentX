@@ -26,6 +26,7 @@ export function createConfig(overrides: Partial<TorrentXConfig> = {}): TorrentXC
     ...resolveTor(file.tor),
     ...resolveProxyFallback(file.proxyFallback),
     ...resolveBlockAdult(file.blockAdult),
+    ...resolveVpnInterface(file.vpnInterface),
   };
 
   return {
@@ -95,6 +96,21 @@ function resolveBlockAdult(fileValue: boolean | undefined): Partial<TorrentXConf
   if (raw === "0" || raw === "false" || raw === "no") return { blockAdult: false };
   if (raw === "1" || raw === "true" || raw === "yes") return { blockAdult: true };
   return { blockAdult: fileValue ?? true };
+}
+
+/**
+ * TORRENTX_VPN_INTERFACE names a tunnel interface ("tun0", "wg0", "auto"…)
+ * for the VPN kill switch. TORRENTX_VPN_KILL_SWITCH=1 enables "auto" mode.
+ */
+function resolveVpnInterface(fileValue: string | undefined): Partial<TorrentXConfig> {
+  const iface = process.env.TORRENTX_VPN_INTERFACE?.trim();
+  if (iface) return { vpnInterface: iface };
+
+  const flag = process.env.TORRENTX_VPN_KILL_SWITCH?.trim().toLowerCase();
+  if (flag === "1" || flag === "true" || flag === "yes") return { vpnInterface: "auto" };
+  if (flag === "0" || flag === "false" || flag === "no") return { vpnInterface: undefined };
+
+  return fileValue ? { vpnInterface: fileValue } : {};
 }
 
 /**

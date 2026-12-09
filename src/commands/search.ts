@@ -21,6 +21,8 @@ export interface CliSearchOptions {
   fourK?: boolean;
   type?: string;
   tor?: boolean;
+  vpn?: boolean;
+  vpnInterface?: string;
 }
 
 export function addSearchOptions(command: Command): Command {
@@ -38,10 +40,12 @@ export function addSearchOptions(command: Command): Command {
     .option("--json", "emit a machine-readable search report")
     .addHelpText(
       "after",
-      "\nGlobal options (accepted anywhere): --tor  route requests through the built-in Tor connection\n" +
-        "                                  --no-cache    skip cached search results\n" +
-        "                                  --no-enrich   disable metadata API enrichment\n" +
-        "                                  --mobile      force compact Termux-style output",
+      "\nGlobal options (accepted anywhere): --tor             route requests through the built-in Tor connection\n" +
+        "                                  --vpn             enable VPN kill switch (auto-detect tunnel)\n" +
+        "                                  --vpn-interface   lock kill switch to a specific interface\n" +
+        "                                  --no-cache        skip cached search results\n" +
+        "                                  --no-enrich       disable metadata API enrichment\n" +
+        "                                  --mobile          force compact Termux-style output",
     );
 }
 

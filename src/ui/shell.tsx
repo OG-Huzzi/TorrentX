@@ -1,5 +1,6 @@
 import { Box, Text } from "ink";
 import { memo, type ReactNode } from "react";
+import type { VpnStatus } from "../services/vpn-kill-switch.js";
 import type { MediaType } from "../types/search.js";
 import { truncate } from "../utils/text.js";
 import { TextField } from "./text-field.js";
@@ -28,6 +29,7 @@ export function Shell({
   category,
   notice,
   downloadCount,
+  vpnStatus,
   children,
 }: {
   columns: number;
@@ -35,10 +37,16 @@ export function Shell({
   category: string;
   notice: string | null;
   downloadCount?: number;
+  vpnStatus?: VpnStatus | undefined;
   children: ReactNode;
 }) {
   const noticeWidth = Math.max(0, columns - 44);
   const badge = downloadCount && downloadCount > 0 ? `  ↓${downloadCount}` : "";
+  const vpnBadge = vpnStatus
+    ? vpnStatus.up
+      ? `  VPN:${vpnStatus.interfaceName ?? "on"}`
+      : "  VPN:DOWN"
+    : "";
   return (
     <Box flexDirection="column" height={rows} paddingX={1} overflow="hidden">
       <Box justifyContent="space-between">
@@ -46,6 +54,11 @@ export function Shell({
           <Text bold color={TUI_COLOR.accent}>TORRENTX</Text>
           <Text dimColor>{`  /  ${category}`}</Text>
           {badge ? <Text color={TUI_COLOR.accent} bold>{badge}</Text> : null}
+          {vpnBadge ? (
+            <Text color={vpnStatus?.up ? TUI_COLOR.good : TUI_COLOR.bad} bold>
+              {vpnBadge}
+            </Text>
+          ) : null}
         </Text>
         {notice && noticeWidth > 8 ? (
           <Text color={TUI_COLOR.good}>{truncate(notice, noticeWidth)}</Text>

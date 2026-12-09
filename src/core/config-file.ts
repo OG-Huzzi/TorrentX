@@ -85,6 +85,7 @@ const STRING_KEYS = [
   "socks5Proxy",
   "httpProxy",
   "torBinary",
+  "vpnInterface",
 ] as const;
 
 export function loadConfigFile(

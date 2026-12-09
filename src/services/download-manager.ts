@@ -10,7 +10,13 @@ import { DownloadEngine } from "./download-engine.js";
 import { DownloadStore } from "./download-store.js";
 import { resolveMaxParallelDownloads } from "./download-tuning.js";
 import { chooseDownloadDir } from "./disk-space.js";
+import {
+  VpnKillSwitch,
+  type VpnKillSwitchOptions,
+  type VpnStatus,
+} from "./vpn-kill-switch.js";
 import { formatSize } from "../utils/size.js";
+import type { TorrentXConfig } from "../types/config.js";
 import type {
   DownloadItem,
   DownloadProgress,
@@ -49,16 +55,39 @@ export class DownloadManager extends EventEmitter {
   private queue: string[] = [];
   /** Other copies to try automatically when a download turns out to be dead. */
   private fallbacks = new Map<string, SearchResult[]>();
+  private vpnSwitch: VpnKillSwitch | undefined;
+  /** Active/seeding IDs halted by the VPN kill switch so reconnect resumes only them. */
+  private killSwitchPaused = new Map<string, "downloading" | "seeding">();
+  private vpnTransition: Promise<void> = Promise.resolve();
 
-  constructor(downloadDir?: string) {
+  constructor(
+    downloadDir?: string,
+    config?: Pick<TorrentXConfig, "vpnInterface">,
+    vpnOptions?: VpnKillSwitchOptions,
+  ) {
     super();
     this.engine = new DownloadEngine();
     this.store = new DownloadStore();
     this.downloadDir = downloadDir ?? defaultDownloadDir();
     this.maxParallel = resolveMaxParallelDownloads();
     this.wireEngineEvents();
+    if (config?.vpnInterface) {
+      this.vpnSwitch = new VpnKillSwitch(config.vpnInterface, vpnOptions);
+      this.vpnSwitch.on("dropped", (status: VpnStatus) => {
+        this.enqueueVpnTransition(() => this.handleVpnDropped(status));
+      });
+      this.vpnSwitch.on("restored", (status: VpnStatus) => {
+        this.enqueueVpnTransition(() => this.handleVpnRestored(status));
+      });
+      this.vpnSwitch.start();
+    }
     // Prevent Node from crashing on unhandled 'error' events.
     this.on("error", () => {});
+  }
+
+  /** Live VPN kill switch status, or undefined when kill switch is disabled. */
+  getVpnStatus(): VpnStatus | undefined {
+    return this.vpnSwitch?.status();
   }
 
   /** Call once on startup to resume interrupted downloads. */
@@ -82,6 +111,14 @@ export class DownloadManager extends EventEmitter {
         });
         continue;
       }
+      if (this.vpnSwitch && !this.vpnSwitch.status().up) {
+        this.killSwitchPaused.set(
+          record.id,
+          record.status === "seeding" ? "seeding" : "downloading",
+        );
+        await this.store.updateRecord(record.id, { status: "paused" });
+        continue;
+      }
       try {
         await this.resumeInEngine(record);
       } catch {
@@ -99,6 +136,10 @@ export class DownloadManager extends EventEmitter {
           status: "error",
           errorMessage: `Download folder no longer exists: ${record.downloadPath}`,
         });
+        continue;
+      }
+      if (this.vpnSwitch && !this.vpnSwitch.status().up) {
+        this.queue.push(record.id);
         continue;
       }
       if (this.activeCount() < this.maxParallel) {
@@ -170,6 +211,7 @@ export class DownloadManager extends EventEmitter {
   }
 
   async startDownloadFromUri(uri: string, customTitle?: string, source?: string): Promise<DownloadItem> {
+    this.vpnSwitch?.assertUp();
     // Prevent duplicate downloads: check if this magnet/infohash is already in the list
     const incomingHash = infoHashFromMagnet(uri) ?? null;
 
@@ -243,6 +285,8 @@ export class DownloadManager extends EventEmitter {
   async resumeDownload(id: string): Promise<boolean> {
     const record = this.store.getById(id);
     if (!record) return false;
+    this.vpnSwitch?.assertUp();
+    this.killSwitchPaused.delete(id);
 
     if (this.engine.has(id)) {
       this.engine.resume(id);
@@ -278,6 +322,7 @@ export class DownloadManager extends EventEmitter {
     }
 
     if (record.status === "completed") {
+      this.vpnSwitch?.assertUp();
       await this.resumeInEngine(record);
       await this.store.updateRecord(id, { status: "seeding" });
       return "seeding";
@@ -296,6 +341,8 @@ export class DownloadManager extends EventEmitter {
   }
 
   async destroy(): Promise<void> {
+    this.vpnSwitch?.stop();
+    await this.vpnTransition.catch(() => {});
     // Persist final progress records to disk before shutdown
     await this.store.save().catch(() => {});
     await this.engine.destroy();
@@ -324,6 +371,7 @@ export class DownloadManager extends EventEmitter {
 
   /** Move queued downloads into free slots as they open up. */
   private promoteNext(): void {
+    if (this.vpnSwitch && !this.vpnSwitch.status().up) return;
     while (
       this.queue.length > 0 &&
       this.activeCount() < this.maxParallel
@@ -334,6 +382,64 @@ export class DownloadManager extends EventEmitter {
         this.startEngineFor(record);
       }
     }
+  }
+
+  private enqueueVpnTransition(task: () => Promise<void>): void {
+    this.vpnTransition = this.vpnTransition.then(task).catch(() => {});
+  }
+
+  private async handleVpnDropped(status: VpnStatus): Promise<void> {
+    const active = this.store
+      .getAll()
+      .filter((r) => r.status === "downloading" || r.status === "seeding");
+    for (const record of active) {
+      this.killSwitchPaused.set(
+        record.id,
+        record.status === "seeding" ? "seeding" : "downloading",
+      );
+      this.liveProgress.delete(record.id);
+    }
+
+    // Tear down every peer, tracker, and DHT socket before updating records.
+    await this.engine.suspend();
+
+    for (const record of active) {
+      await this.store.updateRecord(record.id, { status: "paused" });
+    }
+    this.emit("vpn-dropped", status);
+  }
+
+  private async handleVpnRestored(status: VpnStatus): Promise<void> {
+    this.emit("vpn-restored", status);
+    const toResume = [...this.killSwitchPaused.entries()];
+    this.killSwitchPaused.clear();
+
+    for (const [id, prevStatus] of toResume) {
+      if (this.vpnSwitch && !this.vpnSwitch.status().up) {
+        this.killSwitchPaused.set(id, prevStatus);
+        continue;
+      }
+      const record = this.store.getById(id);
+      if (!record || record.status !== "paused") continue;
+
+      if (prevStatus === "seeding") {
+        try {
+          await this.resumeInEngine(record);
+          await this.store.updateRecord(id, { status: "seeding" });
+        } catch {
+          await this.store.updateRecord(id, {
+            status: "error",
+            errorMessage: "Failed to resume seeding after VPN reconnect",
+          });
+        }
+      } else if (this.activeCount() < this.maxParallel) {
+        this.startEngineFor(record);
+      } else {
+        await this.store.updateRecord(id, { status: "queued" });
+        this.queue.push(id);
+      }
+    }
+    this.promoteNext();
   }
 
   /** Throw early when the disk cannot hold the download. */

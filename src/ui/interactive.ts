@@ -14,7 +14,7 @@ export async function runInteractive(
     throw new Error("Interactive mode needs a TTY. Use `torrentx search <query>` instead.");
   }
 
-  const downloadManager = new DownloadManager();
+  const downloadManager = new DownloadManager(undefined, engine.getConfig());
   // Resume any interrupted downloads from last session.
   await downloadManager.restore().catch(() => undefined);
 

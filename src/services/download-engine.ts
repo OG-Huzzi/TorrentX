@@ -50,6 +50,8 @@ const PATCH_MARKERS: ReadonlyArray<{ file: string; marker: string }> = [
   },
 ];
 
+const TRACKER_MARKER = "aborting during destroy() rejects arrayBuffer()";
+
 let patchesVerified: boolean | null = null;
 
 function resolveWebtorrentLibDir(libDirOverride?: string): string {
@@ -57,6 +59,17 @@ function resolveWebtorrentLibDir(libDirOverride?: string): string {
   const require = createRequire(import.meta.url);
   const webtorrentEntry = require.resolve("webtorrent");
   return join(dirname(webtorrentEntry), "lib");
+}
+
+function resolveTrackerClientDir(): string | undefined {
+  try {
+    const require = createRequire(import.meta.url);
+    const webtorrentEntry = require.resolve("webtorrent");
+    const trackerEntry = createRequire(webtorrentEntry).resolve("bittorrent-tracker");
+    return join(dirname(trackerEntry), "lib", "client");
+  } catch {
+    return undefined;
+  }
 }
 
 export function verifyWebtorrentPatches(libDirOverride?: string): void {
@@ -78,6 +91,19 @@ export function verifyWebtorrentPatches(libDirOverride?: string): void {
             "Re-run `npm install` (or `node scripts/patch-webtorrent.mjs`), " +
             "or update the patches for the installed webtorrent version.",
         );
+      }
+    }
+    if (!libDirOverride) {
+      const trackerDir = resolveTrackerClientDir();
+      if (trackerDir) {
+        const trackerFile = join(trackerDir, "http-tracker.js");
+        const trackerSource = readFileSync(trackerFile, "utf8").replace(/\s+/g, " ");
+        if (!trackerSource.includes(TRACKER_MARKER)) {
+          throw new Error(
+            "webtorrent patches are missing from " +
+              `${trackerFile}. Downloads can crash on abort/cancel.`,
+          );
+        }
       }
     }
     patchesVerified = true;
@@ -104,7 +130,10 @@ export function ensureWebtorrentPatches(libDirOverride?: string): void {
       throw error;
     }
     try {
-      applyWebtorrentPatchesSync(resolveWebtorrentLibDir(libDirOverride));
+      applyWebtorrentPatchesSync(
+        resolveWebtorrentLibDir(libDirOverride),
+        libDirOverride ? undefined : resolveTrackerClientDir(),
+      );
     } catch (patchError) {
       throw new Error(
         `${error.message} Auto-patching also failed: ${
@@ -344,9 +373,12 @@ export class DownloadEngine extends EventEmitter {
     return torrent ? this.toHandle(torrent) : undefined;
   }
 
-  async destroy(): Promise<void> {
-    if (this.destroyed) return;
-    this.destroyed = true;
+  /**
+   * Immediately tear down the active WebTorrent client (closing every peer
+   * socket, tracker announce, and DHT socket) without marking this engine
+   * permanently destroyed, so downloads can resume if a VPN reconnects.
+   */
+  async suspend(): Promise<void> {
     for (const timer of this.intervals.values()) clearInterval(timer);
     this.intervals.clear();
     for (const timer of this.metadataTimers.values()) clearTimeout(timer);
@@ -354,14 +386,19 @@ export class DownloadEngine extends EventEmitter {
     this.stallTrackers.clear();
     this.idToTorrent.clear();
     if (this.client) {
-      // WebTorrent's destroy callback can hang if a socket is stuck; bound
-      // the wait so shutdown never blocks indefinitely.
+      const client = this.client;
+      this.client = null;
       await Promise.race([
-        new Promise<void>((resolve) => this.client!.destroy(() => resolve())),
+        new Promise<void>((resolve) => client.destroy(() => resolve())),
         new Promise<void>((resolve) => setTimeout(resolve, DESTROY_TIMEOUT_MS)),
       ]);
-      this.client = null;
     }
+  }
+
+  async destroy(): Promise<void> {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    await this.suspend();
   }
 
   // ---- internal helpers ----

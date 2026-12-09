@@ -5,6 +5,7 @@ import envPaths from "env-paths";
 import type { TorrentXConfig } from "../types/config.js";
 import { ensureWebtorrentPatches } from "../services/download-engine.js";
 import { findTorBinary, torInstallHint } from "../services/tor-service.js";
+import { checkVpnStatus, listNetworkInterfaces } from "../services/vpn-kill-switch.js";
 import {
   COMFORTABLE_FREE_BYTES,
   bestDownloadDir,
@@ -88,9 +89,23 @@ export async function executeDoctor(config: TorrentXConfig): Promise<void> {
         : `not found — ${torInstallHint()}`,
   });
 
+  // VPN kill switch (only active when configured).
+  if (config.vpnInterface) {
+    const vpn = checkVpnStatus(config.vpnInterface);
+    checks.push({
+      name: "vpn kill switch",
+      ok: vpn.up,
+      detail: vpn.up
+        ? `locked to ${vpn.interfaceName}`
+        : (vpn.reason ?? "VPN interface is down"),
+    });
+  }
+
   // Effective network settings, so support can see what is in play.
+  const ifaces = listNetworkInterfaces();
   const network = [
     config.tor ? (config.proxyFallback === true ? "tor(direct-fallback)" : "tor(strict)") : null,
+    config.vpnInterface ? `vpn=${config.vpnInterface}` : null,
     config.socks5Proxy ? `socks5=${config.socks5Proxy}` : null,
     config.httpProxy ? `http=${config.httpProxy}` : null,
     config.dnsResolver === "doh" ? `dns=doh(${config.dohUrl ?? "cloudflare"})` : "dns=system",
@@ -103,6 +118,12 @@ export async function executeDoctor(config: TorrentXConfig): Promise<void> {
     console.log(`${check.ok ? "ok  " : "FAIL"}  ${check.name.padEnd(18)} ${check.detail}`);
   }
   console.log(`      ${"network".padEnd(18)} ${network}`);
+  if (ifaces.length > 0) {
+    const formatted = ifaces
+      .map((entry) => (entry.vpnLike ? `${entry.name}(vpn)` : entry.name))
+      .join(", ");
+    console.log(`      ${"interfaces".padEnd(18)} ${formatted}`);
+  }
   // Behaviour that changes what a search returns; worth seeing in a bug report.
   console.log(
     `      ${"content filter".padEnd(18)} ${

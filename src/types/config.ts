@@ -42,4 +42,11 @@ export interface TorrentXConfig {
    * surface pornography. Set `TORRENTX_BLOCK_ADULT=0` to turn it off.
    */
   blockAdult?: boolean | undefined;
+  /**
+   * VPN kill switch interface name (e.g. "tun0", "wg0", "utun4", "NordLynx")
+   * or "auto" to auto-detect an active VPN tunnel. When set, downloads and
+   * searches refuse to run while the interface is down and active transfers
+   * are torn down immediately if it drops.
+   */
+  vpnInterface?: string | undefined;
 }

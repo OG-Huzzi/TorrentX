@@ -8,6 +8,7 @@ import {
 import type { TorrentXConfig } from "../types/config.js";
 import { createDohLookup } from "./dns-lookup.js";
 import { buildSocks5Connector } from "./proxy.js";
+import { checkVpnStatus, VpnKillSwitchError } from "./vpn-kill-switch.js";
 
 export class HttpError extends Error {
   constructor(
@@ -194,7 +195,8 @@ export class HttpClient {
         return await this.request(url, accept, signal, dispatcher, extraHeaders);
       } catch (err) {
         lastError = err;
-        // Don't retry aborts or client errors (4xx)
+        // Don't retry aborts, VPN kill-switch blocks, or client errors (4xx)
+        if (err instanceof VpnKillSwitchError) throw err;
         if (err instanceof DOMException && err.name === "AbortError") throw err;
         if (err instanceof HttpError && err.status >= 400 && err.status < 500) {
           if (err.status !== 429 || attempt >= maxRetries) throw err;
@@ -218,6 +220,12 @@ export class HttpClient {
     dispatcher?: Dispatcher,
     extraHeaders?: Record<string, string>,
   ): Promise<Response> {
+    if (this.config.vpnInterface) {
+      const vpn = checkVpnStatus(this.config.vpnInterface);
+      if (!vpn.up) {
+        throw new VpnKillSwitchError(`VPN kill switch active: ${vpn.reason ?? "VPN is down"}`);
+      }
+    }
     const activeDispatcher = dispatcher ?? this.dispatcher;
     const activeFetch =
       globalThis.fetch !== NATIVE_FETCH

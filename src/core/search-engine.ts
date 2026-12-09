@@ -20,6 +20,7 @@ import { isRelevant } from "../services/relevance-service.js";
 import { isBlockedTitle } from "../services/content-policy.js";
 import { describeSourceFailure } from "../services/source-failure.js";
 import { SourceHealthTracker } from "../services/source-health.js";
+import { VpnKillSwitchError } from "../services/vpn-kill-switch.js";
 import { infoHashFromMagnet } from "../utils/magnet.js";
 import { CatalogService, type TitleCatalog } from "./catalog-service.js";
 import { inferSearchIntent, expandQuery } from "./query-intelligence.js";
@@ -201,7 +202,8 @@ export class SearchEngine {
     let results = rankNow(rawResults);
 
     // Smart query expansion: if results are sparse, retry with simplified queries
-    if (results.length < 3 && options.expandQuery !== false && !options.top) {
+    const blockedByVpn = runs.some((r) => r.report.error?.startsWith("VPN kill switch"));
+    if (results.length < 3 && options.expandQuery !== false && !options.top && !blockedByVpn) {
       const expandedRaw = await this.searchWithExpansion(
         intent, filters, limit, selectedSources, options.signal,
       );
@@ -472,9 +474,8 @@ export class SearchEngine {
       const failure = describeSourceFailure(error, timedOut);
 
       // Record failure for adaptive learning — but never when the run was
-      // cancelled (user abort, query change, shutdown): that would mark
-      // healthy sources as unreliable and inflate their timeout stats.
-      if (failure.kind !== "cancelled") {
+      // cancelled or blocked by the local VPN kill switch.
+      if (failure.kind !== "cancelled" && !(error instanceof VpnKillSwitchError)) {
         this.health.recordFailure(source.id, { timedOut: failure.kind === "timeout" });
       }
 

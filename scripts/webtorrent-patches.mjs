@@ -86,11 +86,80 @@ export const WEBTORRENT_PATCHES = [
   },
 ];
 
-function applyPatchesToMap(files) {
+export const TRACKER_PATCHES = [
+  {
+    name: "http-tracker abort cleanup",
+    file: "http-tracker.js",
+    broken: `    const cleanup = () => {
+      if (!controller.signal.aborted) {
+        arrayRemove(this.cleanupFns, this.cleanupFns.indexOf(cleanup))
+        controller.abort()
+        controller = null
+      }
+      if (this.maybeDestroyCleanup) this.maybeDestroyCleanup()
+    }
+
+    this.cleanupFns.push(cleanup)
+
+    let res
+    let controller = abortTimeout(common.REQUEST_TIMEOUT)
+    try {
+      res = await fetch(parsedUrl.toString(), {
+        agent,
+        signal: controller.signal,
+        dispatcher: agent,
+        headers: {
+          'user-agent': this.client._userAgent || ''
+        }
+      })
+      if (res.body.on) res.body.on('error', cb)
+    } catch (err) {
+      if (err) return cb(err)
+    }
+    let data = new Uint8Array(await res.arrayBuffer())
+    cleanup()
+    if (this.destroyed) return`,
+    fixed: `    const cleanup = () => {
+      if (controller && !controller.signal.aborted) {
+        arrayRemove(this.cleanupFns, this.cleanupFns.indexOf(cleanup))
+        controller.abort()
+        controller = null
+      }
+      if (this.maybeDestroyCleanup) this.maybeDestroyCleanup()
+    }
+
+    this.cleanupFns.push(cleanup)
+
+    let res
+    let data
+    let controller = abortTimeout(common.REQUEST_TIMEOUT)
+    try {
+      res = await fetch(parsedUrl.toString(), {
+        agent,
+        signal: controller.signal,
+        dispatcher: agent,
+        headers: {
+          'user-agent': this.client._userAgent || ''
+        }
+      })
+      if (res.body.on) res.body.on('error', cb)
+      // Read the body inside try/catch: aborting during destroy() rejects arrayBuffer().
+      data = new Uint8Array(await res.arrayBuffer())
+    } catch (err) {
+      cleanup()
+      if (this.destroyed) return
+      if (err) return cb(err)
+    }
+    cleanup()
+    if (this.destroyed) return`,
+  },
+];
+
+function applyPatchesToMap(files, patches) {
   const results = [];
   const modified = new Set();
 
-  for (const { name, file, broken, fixed } of WEBTORRENT_PATCHES) {
+  for (const { name, file, broken, fixed } of patches) {
     const source = files.get(file);
     if (source.includes(fixed)) {
       results.push({ name, file, status: "already_patched" });
@@ -108,7 +177,7 @@ function applyPatchesToMap(files) {
   return { results, modified };
 }
 
-export async function applyWebtorrentPatches(libDir) {
+export async function applyWebtorrentPatches(libDir, trackerClientDir) {
   const files = new Map();
   for (const { file } of WEBTORRENT_PATCHES) {
     if (!files.has(file)) {
@@ -116,14 +185,28 @@ export async function applyWebtorrentPatches(libDir) {
     }
   }
 
-  const { results, modified } = applyPatchesToMap(files);
+  const { results, modified } = applyPatchesToMap(files, WEBTORRENT_PATCHES);
   for (const file of modified) {
     await writeFile(new URL(file, libDir), files.get(file), "utf8");
+  }
+
+  if (trackerClientDir) {
+    const trackerFiles = new Map();
+    for (const { file } of TRACKER_PATCHES) {
+      if (!trackerFiles.has(file)) {
+        trackerFiles.set(file, await readFile(new URL(file, trackerClientDir), "utf8"));
+      }
+    }
+    const trackerApplied = applyPatchesToMap(trackerFiles, TRACKER_PATCHES);
+    for (const file of trackerApplied.modified) {
+      await writeFile(new URL(file, trackerClientDir), trackerFiles.get(file), "utf8");
+    }
+    results.push(...trackerApplied.results);
   }
   return results;
 }
 
-export function applyWebtorrentPatchesSync(libDirPath) {
+export function applyWebtorrentPatchesSync(libDirPath, trackerClientDirPath) {
   const files = new Map();
   for (const { file } of WEBTORRENT_PATCHES) {
     if (!files.has(file)) {
@@ -131,9 +214,23 @@ export function applyWebtorrentPatchesSync(libDirPath) {
     }
   }
 
-  const { results, modified } = applyPatchesToMap(files);
+  const { results, modified } = applyPatchesToMap(files, WEBTORRENT_PATCHES);
   for (const file of modified) {
     writeFileSync(join(libDirPath, file), files.get(file), "utf8");
+  }
+
+  if (trackerClientDirPath) {
+    const trackerFiles = new Map();
+    for (const { file } of TRACKER_PATCHES) {
+      if (!trackerFiles.has(file)) {
+        trackerFiles.set(file, readFileSync(join(trackerClientDirPath, file), "utf8"));
+      }
+    }
+    const trackerApplied = applyPatchesToMap(trackerFiles, TRACKER_PATCHES);
+    for (const file of trackerApplied.modified) {
+      writeFileSync(join(trackerClientDirPath, file), trackerFiles.get(file), "utf8");
+    }
+    results.push(...trackerApplied.results);
   }
   return results;
 }

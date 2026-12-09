@@ -20,7 +20,8 @@ import { DownloadsPanel } from "./downloads-panel.js";
 import { HelpView } from "./help-view.js";
 import { ReleasePicker, SeasonPicker, TitlePicker } from "./movie-mode.js";
 import { ResultsPanel, SourceStatus } from "./results-panel.js";
-import { CATEGORIES, Footer, SearchBar, Shell, Sidebar, SplashView, type Screen } from "./shell.js";
+import { Shell, SplashView, CATEGORIES, Footer, SearchBar, Sidebar, type Screen } from "./shell.js";
+import type { VpnStatus } from "../services/vpn-kill-switch.js";
 import { nextTopPeriod, TOP_DESCRIPTION, TOP_LABEL } from "./top-labels.js";
 import { nextResultSort, sortResults, wrapIndex, type ResultSort } from "./tui-utils.js";
 
@@ -82,6 +83,9 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
   const [searchVersion, setSearchVersion] = useState(0);
   const [downloadCount, setDownloadCount] = useState(0);
   const [searchSpec, setSearchSpec] = useState<SearchSpec | null>(null);
+  const [vpnStatus, setVpnStatus] = useState<VpnStatus | undefined>(() =>
+    downloadManager?.getVpnStatus(),
+  );
   const returnScreenRef = useRef<Screen>("splash");
   const screenRef = useRef<Screen>(screen);
   screenRef.current = screen;
@@ -143,12 +147,13 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
     return () => clearTimeout(timer);
   }, [notice]);
 
-  // Poll download count for the header badge.
+  // Poll download count and VPN status for the header badge.
   useEffect(() => {
     if (!downloadManager) return;
     const tick = () => {
       const dls = downloadManager.getDownloads();
       setDownloadCount(dls.filter((d) => d.status === "downloading" || d.status === "queued").length);
+      setVpnStatus(downloadManager.getVpnStatus());
     };
     tick();
     const timer = setInterval(tick, 1000);
@@ -363,11 +368,23 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
     const onRelocated = (_from: string, to: string) => {
       setNotice(`Disk was full — downloading to ${truncate(to, 34)} instead`);
     };
+    const onVpnDropped = (status: VpnStatus) => {
+      setVpnStatus(status);
+      setNotice("VPN dropped — downloads stopped by kill switch");
+    };
+    const onVpnRestored = (status: VpnStatus) => {
+      setVpnStatus(status);
+      setNotice(`VPN connected (${status.interfaceName ?? "tunnel"}) — resuming`);
+    };
     downloadManager.on("fallback", onFallback);
     downloadManager.on("relocated", onRelocated);
+    downloadManager.on("vpn-dropped", onVpnDropped);
+    downloadManager.on("vpn-restored", onVpnRestored);
     return () => {
       downloadManager.off("fallback", onFallback);
       downloadManager.off("relocated", onRelocated);
+      downloadManager.off("vpn-dropped", onVpnDropped);
+      downloadManager.off("vpn-restored", onVpnRestored);
     };
   }, [downloadManager]);
 
@@ -552,7 +569,14 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
   const contentWidth = compact ? size.columns - 4 : size.columns - 20;
 
   return (
-    <Shell columns={size.columns} rows={layoutRows} category={heading} notice={notice} downloadCount={downloadCount}>
+    <Shell
+      columns={size.columns}
+      rows={layoutRows}
+      category={heading}
+      notice={notice}
+      downloadCount={downloadCount}
+      vpnStatus={vpnStatus}
+    >
       {screen === "downloads" && downloadManager ? (
         <DownloadsPanel
           manager={downloadManager}

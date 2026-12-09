@@ -51,8 +51,18 @@ let tor: TorHandle | undefined;
  * can bring the Tor daemon up first: the HTTP client's dispatcher (which
  * picks up the SOCKS proxy) is fixed at first construction.
  */
-async function ensureRuntime(wantTor?: boolean): Promise<Runtime> {
+async function ensureRuntime(
+  wantTor?: boolean,
+  wantVpn?: boolean,
+  vpnInterface?: string,
+): Promise<Runtime> {
   if (runtime) return runtime;
+
+  if (vpnInterface) {
+    config.vpnInterface = vpnInterface;
+  } else if (wantVpn) {
+    config.vpnInterface = config.vpnInterface ?? "auto";
+  }
 
   const useTor = wantTor ?? config.tor ?? false;
   if (useTor) {
@@ -129,10 +139,12 @@ program
   .argument("[torrentOrMagnet]", "magnet link or path to a .torrent file to download on launch")
   .option("--mobile", "force compact Termux-style UI")
   .option("--tor", "route source requests through a built-in Tor connection")
+  .option("--vpn", "enable VPN kill switch (auto-detect active VPN tunnel)")
+  .option("--vpn-interface <name>", "lock VPN kill switch to a specific network interface")
   .option("--no-cache", "skip cached search results")
   .option("--no-enrich", "disable metadata API enrichment")
   .action(async (torrentOrMagnet: string | undefined, options: CliSearchOptions) => {
-    const { engine } = await ensureRuntime(options.tor);
+    const { engine } = await ensureRuntime(options.tor, options.vpn, options.vpnInterface);
     await runInteractive(
       engine,
       {
@@ -150,7 +162,7 @@ addSearchOptions(
     .argument("<query...>", "search terms"),
 ).action(async (query: string[], options: CliSearchOptions, command: Command) => {
   const merged = command.optsWithGlobals() as CliSearchOptions;
-  const { engine } = await ensureRuntime(merged.tor);
+  const { engine } = await ensureRuntime(merged.tor, merged.vpn, merged.vpnInterface);
   await executeSearch(engine, query, merged);
 });
 
@@ -161,7 +173,7 @@ addSearchOptions(
     .argument("[period]", "popular (all-time best, default), week, or today"),
 ).action(async (period: string | undefined, options: CliSearchOptions, command: Command) => {
   const merged = command.optsWithGlobals() as CliSearchOptions;
-  const { engine } = await ensureRuntime(merged.tor);
+  const { engine } = await ensureRuntime(merged.tor, merged.vpn, merged.vpnInterface);
   await executeTop(engine, period, merged);
 });
 
@@ -181,7 +193,7 @@ for (const [commandName, mediaType, description] of [
     const prefix =
       commandName === "kdrama" || commandName === "bollywood" ? `${commandName} ` : "";
     const merged = command.optsWithGlobals() as CliSearchOptions;
-    const { engine } = await ensureRuntime(merged.tor);
+    const { engine } = await ensureRuntime(merged.tor, merged.vpn, merged.vpnInterface);
     await executeSearch(engine, [`${prefix}${query.join(" ")}`], merged, mediaType);
   });
 }
