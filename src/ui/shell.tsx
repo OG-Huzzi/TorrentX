@@ -64,6 +64,7 @@ export function SplashView({
   setValue,
   submit,
   notice,
+  hasDownloads,
 }: {
   columns: number;
   rows: number;
@@ -71,6 +72,7 @@ export function SplashView({
   setValue(value: string): void;
   submit(value: string): void;
   notice: string | null;
+  hasDownloads?: boolean;
 }) {
   const width = Math.max(12, Math.min(72, columns - 2));
   return (
@@ -98,6 +100,12 @@ export function SplashView({
       <Box marginTop={1}>
         <Text color={TUI_COLOR.accent}>{TUI_ICON.enter}</Text>
         <Text dimColor> search     </Text>
+        {hasDownloads ? (
+          <>
+            <Text color={TUI_COLOR.accent}>^d</Text>
+            <Text dimColor> downloads     </Text>
+          </>
+        ) : null}
         <Text color={TUI_COLOR.accent}>^c</Text>
         <Text dimColor> quit     </Text>
         <Text color={TUI_COLOR.accent}>?</Text>

@@ -112,6 +112,26 @@ describe("pickReleaseTiers", () => {
     ]);
     expect(tiers[0]!.result.sizeBytes).toBe(3_000_000_000);
   });
+
+  it("skips multi-movie compilation packs when single-film releases exist", () => {
+    const tiers = pickReleaseTiers([
+      release({
+        title: "White Christmas (1954) Christmas Movies and Specials (100 videos 126GB)",
+        quality: "1080p",
+        seeders: 259,
+        sizeBytes: 1_870_000_000,
+      }),
+      release({
+        title: "White Christmas (1954) [BluRay] (1080p)",
+        quality: "1080p",
+        seeders: 133,
+        sizeBytes: 1_890_000_000,
+      }),
+    ]);
+
+    expect(tiers).toHaveLength(1);
+    expect(tiers[0]!.result.title).toContain("[BluRay]");
+  });
 });
 
 describe("pickReleaseTiers for a series", () => {

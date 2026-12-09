@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type WebTorrent from "webtorrent";
 import type { Torrent } from "webtorrent";
+import { applyWebtorrentPatchesSync } from "../../scripts/webtorrent-patches.mjs";
 import type { DownloadProgress } from "../types/download.js";
 import { infoHashFromMagnet } from "../utils/magnet.js";
 import {
@@ -51,12 +52,17 @@ const PATCH_MARKERS: ReadonlyArray<{ file: string; marker: string }> = [
 
 let patchesVerified: boolean | null = null;
 
+function resolveWebtorrentLibDir(libDirOverride?: string): string {
+  if (libDirOverride) return libDirOverride;
+  const require = createRequire(import.meta.url);
+  const webtorrentEntry = require.resolve("webtorrent");
+  return join(dirname(webtorrentEntry), "lib");
+}
+
 export function verifyWebtorrentPatches(libDirOverride?: string): void {
   if (patchesVerified === true) return;
   try {
-    const require = createRequire(import.meta.url);
-    const webtorrentEntry = require.resolve("webtorrent");
-    const libDir = libDirOverride ?? join(dirname(webtorrentEntry), "lib");
+    const libDir = resolveWebtorrentLibDir(libDirOverride);
     const sources = new Map<string, string>();
     for (const { file, marker } of PATCH_MARKERS) {
       if (!sources.has(file)) {
@@ -83,6 +89,30 @@ export function verifyWebtorrentPatches(libDirOverride?: string): void {
       "Could not verify webtorrent patches: " +
         (error instanceof Error ? error.message : String(error)),
     );
+  }
+}
+
+/**
+ * Verify webtorrent's runtime patches and automatically apply them on disk if
+ * install-time lifecycle scripts were skipped (e.g. `npx` or `--ignore-scripts`).
+ */
+export function ensureWebtorrentPatches(libDirOverride?: string): void {
+  try {
+    verifyWebtorrentPatches(libDirOverride);
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes("patches are missing")) {
+      throw error;
+    }
+    try {
+      applyWebtorrentPatchesSync(resolveWebtorrentLibDir(libDirOverride));
+    } catch (patchError) {
+      throw new Error(
+        `${error.message} Auto-patching also failed: ${
+          patchError instanceof Error ? patchError.message : String(patchError)
+        }`,
+      );
+    }
+    verifyWebtorrentPatches(libDirOverride);
   }
 }
 
@@ -188,7 +218,7 @@ export class DownloadEngine extends EventEmitter {
 
   private async ensureClient(): Promise<WebTorrent> {
     if (this.client) return this.client;
-    verifyWebtorrentPatches();
+    ensureWebtorrentPatches();
     const WTConstructor = (await import("webtorrent")).default;
     this.client = new WTConstructor(webTorrentClientOptions());
     this.client.on("error", (err: Error) => {

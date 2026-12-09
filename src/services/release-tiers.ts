@@ -63,6 +63,14 @@ export interface TierOptions {
   series?: boolean;
 }
 
+const MULTI_WORK_PACK =
+  /\b\d+\s*(?:videos?|movies?|films?)\b|\b(?:movies?|films?|holiday|christmas)\s+(?:collection|anthology|specials|pack|bundle)\b|\b(?:complete|favourite|favorite)\s+(?:[\w'-]+\s+){0,2}(?:movies?|films?)\s+(?:collection|pack)\b/i;
+
+/** True when a release title looks like a multi-film compilation pack rather than one title. */
+export function isMultiWorkPack(title: string): boolean {
+  return MULTI_WORK_PACK.test(title);
+}
+
 /**
  * Collapse a list of releases into the three choices a person actually wants
  * to make: the sharpest copy, a sensible everyday copy, and the one that
@@ -93,6 +101,11 @@ export function pickReleaseTiers(
   if (options.series) {
     const packs = usable.filter((result) => parseEpisode(result.title).pack);
     pool = packs.length > 0 ? packs : usable;
+  } else {
+    // For a film, skip multi-movie compilation packs (e.g. "100 videos")
+    // when single-film releases are available.
+    const singleTitles = usable.filter((result) => !isMultiWorkPack(result.title));
+    if (singleTitles.length > 0) pool = singleTitles;
   }
 
   const chosen = new Set<string>();

@@ -12,6 +12,7 @@ import type {
 } from "../types/search.js";
 import { CacheService } from "../services/cache-service.js";
 import { collapseByFilm, dedupeResults, interleaveBySource } from "../services/dedupe-service.js";
+import { looksLikeSeries } from "../services/episode-info.js";
 import { applyFilters } from "../services/filter-service.js";
 import { MetadataService } from "../services/metadata-service.js";
 import { rankResults } from "../services/ranking-service.js";
@@ -306,7 +307,12 @@ export class SearchEngine {
     );
     // A bare browse (top listings) has no query to be relevant to.
     if (!intent.query.trim()) return allowed;
-    return allowed.filter((result) => isRelevant(result, intent.query, canonical?.name));
+    return allowed.filter((result) => {
+      // When the user explicitly chose a movie, drop TV episodes/season packs
+      // (e.g. "The Simpsons S25E08 White Christmas Blues").
+      if (canonical?.type === "movie" && looksLikeSeries(result.title)) return false;
+      return isRelevant(result, intent.query, canonical?.name);
+    });
   }
 
   /**

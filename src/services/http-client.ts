@@ -1,4 +1,10 @@
-import { Agent, buildConnector, ProxyAgent, type Dispatcher } from "undici";
+import {
+  Agent,
+  buildConnector,
+  fetch as undiciFetch,
+  ProxyAgent,
+  type Dispatcher,
+} from "undici";
 import type { TorrentXConfig } from "../types/config.js";
 import { createDohLookup } from "./dns-lookup.js";
 import { buildSocks5Connector } from "./proxy.js";
@@ -74,7 +80,10 @@ function buildDispatchers(config: TorrentXConfig): {
   } else if (config.httpProxy) {
     // Standard HTTP CONNECT proxy (also Tor's HTTPTunnelPort). The proxy
     // resolves the target hostname, so local DNS hijacking is bypassed too.
-    dispatcher = new ProxyAgent({ uri: config.httpProxy });
+    const proxyUri = /^https?:\/\//i.test(config.httpProxy)
+      ? config.httpProxy
+      : `http://${config.httpProxy}`;
+    dispatcher = new ProxyAgent({ uri: proxyUri });
   } else {
     dispatcher = buildDirectAgent(config);
   }
@@ -86,6 +95,14 @@ function buildDispatchers(config: TorrentXConfig): {
 
   return { dispatcher, fallbackDispatcher: fallback };
 }
+
+/**
+ * Capture globalThis.fetch at load time so production calls always use
+ * undici's matching fetch (preventing cross-version Dispatcher errors on
+ * Node 26+ where global fetch uses undici v8), while unit tests that stub
+ * globalThis.fetch with vi.stubGlobal continue to intercept requests.
+ */
+const NATIVE_FETCH = globalThis.fetch;
 
 /**
  * Connection-pooled HTTP client with keep-alive, retry with exponential
@@ -202,7 +219,11 @@ export class HttpClient {
     extraHeaders?: Record<string, string>,
   ): Promise<Response> {
     const activeDispatcher = dispatcher ?? this.dispatcher;
-    const response = await fetch(this.requestUrl(url), {
+    const activeFetch =
+      globalThis.fetch !== NATIVE_FETCH
+        ? globalThis.fetch
+        : (undiciFetch as unknown as typeof globalThis.fetch);
+    const response = await activeFetch(this.requestUrl(url), {
       headers: {
         accept,
         "user-agent": this.config.userAgent,

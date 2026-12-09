@@ -57,7 +57,7 @@ export function HelpView({
             <Text><Text color={TUI_COLOR.accent}>D (shift)</Text><Text dimColor>  Download this release</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>d or o</Text><Text dimColor>  Open in torrent client</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>y or m</Text><Text dimColor>  Copy magnet</Text></Text>
-            <Text><Text color={TUI_COLOR.accent}>w</Text><Text dimColor>  Downloads panel</Text></Text>
+            <Text><Text color={TUI_COLOR.accent}>w / ^d</Text><Text dimColor>  Downloads (from anywhere)</Text></Text>
             <Text><Text color={TUI_COLOR.accent}>q</Text><Text dimColor>  Quit</Text></Text>
           </Box>
         </Box>

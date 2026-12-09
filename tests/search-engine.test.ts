@@ -272,4 +272,48 @@ describe("SearchEngine cancellation", () => {
     // A cancelled run must not count against the source.
     expect(health.getLearnedReliability("hanging")).toBeUndefined();
   });
+
+  it("drops TV episode releases when searching for a resolved movie", async () => {
+    const mixed: SourceAdapter = {
+      id: "mixed",
+      name: "Mixed",
+      reliability: 0.9,
+      mediaTypes: ["movie"],
+      regions: ["global"],
+      async search() {
+        return [
+          createResult({
+            title: "The Simpsons S25E08 White Christmas Blues 720p",
+            source: "mixed",
+            sourceReliability: 0.9,
+            seeders: 120,
+          }),
+          createResult({
+            title: "White Christmas (1954) 1080p BluRay",
+            source: "mixed",
+            sourceReliability: 0.9,
+            seeders: 50,
+          }),
+        ];
+      },
+    };
+    const directory = await mkdtemp(path.join(os.tmpdir(), "torrentx-movie-test-"));
+    const config = createConfig({ tmdbApiKey: undefined, omdbApiKey: undefined });
+    const engine = new SearchEngine(
+      [mixed],
+      config,
+      new CacheService(config.cacheTtlMs, directory),
+      undefined,
+      offlineCatalog(),
+    );
+
+    const report = await engine.search("White Christmas", {
+      canonical: { imdbId: "tt0047673", type: "movie", name: "White Christmas", year: 1954 },
+      enrich: false,
+      cache: false,
+    });
+
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.title).toContain("1954");
+  });
 });

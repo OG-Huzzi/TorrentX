@@ -82,6 +82,16 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
   const [searchVersion, setSearchVersion] = useState(0);
   const [downloadCount, setDownloadCount] = useState(0);
   const [searchSpec, setSearchSpec] = useState<SearchSpec | null>(null);
+  const returnScreenRef = useRef<Screen>("splash");
+  const screenRef = useRef<Screen>(screen);
+  screenRef.current = screen;
+
+  const openDownloads = useCallback((from: Screen) => {
+    if (from !== "downloads") returnScreenRef.current = from;
+    setEditing(false);
+    setSidebarFocused(false);
+    setScreen("downloads");
+  }, []);
 
   // Guided flow state.
   const [titles, setTitles] = useState<CatalogTitle[]>([]);
@@ -336,12 +346,12 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
         .startDownload(result, alternatives)
         .then(() => {
           setNotice(`Downloading ${truncate(result.title, 40)}`);
-          setScreen("downloads");
+          openDownloads(screenRef.current);
         })
         .catch((err: Error) => setNotice(err.message))
         .finally(() => setActionBusy(false));
     },
-    [downloadManager, results],
+    [downloadManager, openDownloads, results],
   );
 
   // Tell the person when a dead copy was swapped for a working one.
@@ -388,6 +398,11 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
       exit();
       return;
     }
+    if (key.ctrl && input === "d" && downloadManager) {
+      if (screen === "downloads") setScreen(returnScreenRef.current);
+      else openDownloads(screen);
+      return;
+    }
     if (showHelp) {
       setShowHelp(false);
       return;
@@ -405,14 +420,15 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
     }
     if (key.escape) {
       if (screen === "detail") setScreen("results");
-      else if (screen === "downloads") setScreen("results");
+      else if (screen === "downloads") setScreen(returnScreenRef.current);
       else if (screen === "results" && pickedTitle) setScreen("releases");
       else if (screen === "releases") setScreen("titles");
       else setScreen("splash");
       return;
     }
     if (input === "w" && downloadManager) {
-      setScreen((s) => (s === "downloads" ? (pickedTitle ? "releases" : "results") : "downloads"));
+      if (screen === "downloads") setScreen(returnScreenRef.current);
+      else openDownloads(screen);
       return;
     }
     if (screen === "downloads") return;
@@ -525,6 +541,7 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
         setValue={setDraft}
         submit={submit}
         notice={notice}
+        hasDownloads={Boolean(downloadManager)}
       />
     );
   }
@@ -628,6 +645,7 @@ export function TorrentXApp({ engine, options, downloadManager, initialTorrentOr
               loading={searching}
               cached={progress?.cached === true}
               top={topPeriod}
+              runs={progress?.sources ?? []}
               rows={layoutRows}
               width={contentWidth}
               compact={compact}

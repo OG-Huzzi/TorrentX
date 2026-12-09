@@ -182,4 +182,28 @@ describe("mapTorrentioStreams", () => {
     // No provider named at all: Torrentio aggregates live swarms, so it stays trusted.
     expect(noProvider?.trusted).toBe(true);
   });
+
+  it("does not prepend the movie title onto multi-work compilation packs", () => {
+    const whiteChristmas: CatalogTitle = {
+      imdbId: "tt0047673",
+      type: "movie",
+      name: "White Christmas",
+      year: 1954,
+    };
+    const [pack] = mapTorrentioStreams(
+      [
+        {
+          infoHash: HASH_A,
+          title:
+            "Christmas Movies and Specials with High IMDB Ratings (100 videos 126GB) tXG\n👤 259 💾 1.87 GB ⚙️ ThePirateBay",
+          name: "Torrentio\n1080p",
+        },
+      ],
+      whiteChristmas,
+      10,
+    );
+
+    expect(pack?.title).not.toContain("White Christmas");
+    expect(pack?.title).toContain("100 videos");
+  });
 });

@@ -1,5 +1,6 @@
 import type { MediaType, SearchRequest, SearchResult, SourceAdapter } from "../types/search.js";
 import type { HttpClient } from "../services/http-client.js";
+import { isMultiWorkPack } from "../services/release-tiers.js";
 import { buildMagnet } from "../utils/magnet.js";
 import { stripControlChars } from "../utils/text.js";
 import { CinemetaClient, type CatalogTitle } from "./cinemeta.js";
@@ -184,9 +185,13 @@ function buildDisplayTitle(streamName: string, title: CatalogTitle): string {
   const label = title.year ? `${title.name} (${title.year})` : title.name;
   const cleaned = streamName.replace(/\s+/g, " ").trim();
   if (!cleaned) return label;
-  return cleaned.toLowerCase().includes(title.name.toLowerCase().slice(0, 12))
-    ? cleaned
-    : `${label} ${cleaned}`;
+  if (cleaned.toLowerCase().includes(title.name.toLowerCase().slice(0, 12))) {
+    return cleaned;
+  }
+  // Never disguise a multi-film compilation pack (e.g. "Christmas Movies
+  // and Specials (100 videos)") by prepending the resolved film's title.
+  if (isMultiWorkPack(cleaned)) return cleaned;
+  return `${label} ${cleaned}`;
 }
 
 function sanitizeStreamName(value: string): string {

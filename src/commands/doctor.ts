@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import envPaths from "env-paths";
 import type { TorrentXConfig } from "../types/config.js";
-import { verifyWebtorrentPatches } from "../services/download-engine.js";
+import { ensureWebtorrentPatches } from "../services/download-engine.js";
 import { findTorBinary, torInstallHint } from "../services/tor-service.js";
 import {
   COMFORTABLE_FREE_BYTES,
@@ -36,7 +36,7 @@ export async function executeDoctor(config: TorrentXConfig): Promise<void> {
 
   // webtorrent runtime patches (null-piece crashes, uTP error handlers).
   try {
-    verifyWebtorrentPatches();
+    ensureWebtorrentPatches();
     checks.push({ name: "webtorrent patches", ok: true, detail: "applied" });
   } catch (error) {
     checks.push({

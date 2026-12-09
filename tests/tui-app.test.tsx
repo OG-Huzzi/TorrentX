@@ -292,4 +292,38 @@ describe("TorrentXApp", () => {
 
     app.unmount();
   });
+
+  it("opens downloads from the splash screen via Ctrl+D and returns on Esc", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "torrentx-tui-ctrld-"));
+    process.env.TORRENTX_STATE_DIR = directory;
+    const { DownloadManager } = await import("../src/services/download-manager.js");
+    const manager = new DownloadManager(path.join(directory, "dl"));
+    await manager.restore().catch(() => undefined);
+
+    const engine = await makeEngine(demoSources());
+    const app = render(
+      <TorrentXApp
+        engine={engine}
+        options={{ cache: false, enrich: false }}
+        downloadManager={manager}
+      />,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(app.lastFrame()).toContain("^d");
+
+    // Ctrl+D opens downloads straight from the initial splash screen.
+    app.stdin.write("\u0004");
+    await waitFor(() => {
+      expect(app.lastFrame()).toContain("No downloads yet");
+    });
+
+    // Esc returns to the splash screen rather than an empty results table.
+    app.stdin.write("\u001b");
+    await waitFor(() => {
+      expect(app.lastFrame()).toContain("Type a movie or show name");
+    });
+
+    app.unmount();
+    await manager.destroy().catch(() => undefined);
+  });
 });

@@ -105,3 +105,43 @@ describe("verifyWebtorrentPatches", () => {
     }
   });
 });
+
+describe("ensureWebtorrentPatches", () => {
+  const REALISTIC_UNPATCHED_TORRENT = `
+      } else { // "in progress" data
+        const piece = this.pieces[index]
+        downloaded += (piece.length - piece.missing)
+      }
+        if (!tries || self.bitfield.get(index)) return true
+
+        let missing = self.pieces[index].missing
+    const piece = self.pieces[index]
+    let reservation = isWebSeed ? piece.reserveRemaining() : piece.reserve()
+      this.pieces[index].cancel((req.offset / Piece.BLOCK_LENGTH) | 0)
+    conn.once('error', err => {
+      donePending()
+      peer.destroy(err)
+    })
+  `;
+
+  const REALISTIC_UNPATCHED_PEER = `
+    conn.once('error', err => {
+      this.destroy(err)
+    })
+  `;
+
+  it("auto-patches unpatched webtorrent files in place when lifecycle scripts were skipped", async () => {
+    vi.resetModules();
+    const dir = await makeLibDir(REALISTIC_UNPATCHED_TORRENT, REALISTIC_UNPATCHED_PEER);
+    try {
+      const { ensureWebtorrentPatches, verifyWebtorrentPatches } = await import(
+        "../src/services/download-engine.js"
+      );
+      expect(() => verifyWebtorrentPatches(dir)).toThrow(/patches are missing/);
+      expect(() => ensureWebtorrentPatches(dir)).not.toThrow();
+      expect(() => verifyWebtorrentPatches(dir)).not.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

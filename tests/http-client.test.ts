@@ -83,4 +83,17 @@ describe("HttpClient", () => {
     await proxiedWithFallback.destroy();
     await strictClient.destroy();
   });
+
+  it("normalizes HTTP_PROXY values that omit the scheme", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new HttpClient(
+      directConfig({
+        httpProxy: "127.0.0.1:8118",
+      }),
+    );
+    await expect(client.text("https://source.example/test")).resolves.toBe("ok");
+    await client.destroy();
+  });
 });

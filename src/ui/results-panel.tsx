@@ -56,6 +56,7 @@ export const ResultsPanel = memo(function ResultsPanel({
   loading,
   cached,
   top,
+  runs,
   rows,
   width,
   compact,
@@ -66,6 +67,7 @@ export const ResultsPanel = memo(function ResultsPanel({
   loading: boolean;
   cached: boolean;
   top: TopPeriod | null;
+  runs?: readonly SourceRun[];
   rows: number;
   width: number;
   compact: boolean;
@@ -74,6 +76,8 @@ export const ResultsPanel = memo(function ResultsPanel({
   const start = visibleWindow(selectedIndex, results.length, capacity);
   const visible = results.slice(start, start + capacity);
   const titleWidth = Math.max(12, width - 39);
+  const allFailed = !loading && !results.length && Boolean(runs?.length) && runs!.every((r) => Boolean(r.error));
+  const firstError = allFailed ? runs!.find((r) => r.error)?.error : undefined;
 
   return (
     <Box
@@ -91,11 +95,19 @@ export const ResultsPanel = memo(function ResultsPanel({
       </Box>
       {!results.length ? (
         <Box flexGrow={1} justifyContent="center" alignItems="center" flexDirection="column">
-          <Text color={loading ? TUI_COLOR.accent : TUI_COLOR.muted}>
-            {loading ? "Searching trusted sources…" : "No working copies found."}
+          <Text color={loading ? TUI_COLOR.accent : allFailed ? TUI_COLOR.bad : TUI_COLOR.muted}>
+            {loading
+              ? "Searching trusted sources…"
+              : allFailed
+                ? "Every source failed to respond."
+                : "No working copies found."}
           </Text>
           {!loading ? (
-            <Text dimColor>Try a shorter title, or the original-language name.</Text>
+            <Text dimColor>
+              {allFailed
+                ? `${firstError ? `${truncate(firstError, Math.max(20, width - 8))} · ` : ""}Try TORRENTX_DNS=doh, --tor, or \`torrentx doctor\`.`
+                : "Try a shorter title, or the original-language name."}
+            </Text>
           ) : null}
         </Box>
       ) : compact ? (
