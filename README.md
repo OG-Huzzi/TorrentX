@@ -4,6 +4,54 @@
 
 Type a name. Pick the film. Pick a copy. It downloads. That's the whole app.
 
+---
+
+## Install
+
+Requires **Node.js 22+** (except Homebrew, which installs Node automatically).
+
+**Instant run (`npx`) — zero setup:**
+
+```bash
+npx torrentx
+```
+
+**Global install (`npm`):**
+
+```bash
+npm install -g torrentx
+torrentx
+```
+
+**Homebrew (macOS / Linux):**
+
+```bash
+brew tap TheOGHuzzi/torrentx https://github.com/TheOGHuzzi/TorrentX
+brew install torrentx
+```
+
+**Termux (Android):**
+
+```bash
+pkg install nodejs-lts
+npm install -g torrentx
+torrentx --mobile
+```
+
+**From source (`git`):**
+
+```bash
+git clone https://github.com/TheOGHuzzi/TorrentX.git
+cd TorrentX
+npm install
+npm run build
+npm link
+```
+
+Run `torrentx` (or `npx torrentx`) to open the search bar. Press `?` at any time for keys (`d` downloads inside TorrentX, `o` opens in an external torrent client like qBittorrent, `Ctrl+D` opens Downloads from anywhere).
+
+---
+
 Under that simplicity is a meta-search that asks **thirteen indexes at once**, resolves what you typed to the exact film using IMDb-backed metadata, filters out the junk (Windows activators, CAM rips, 900 KB "movies"), and ranks what is left by whether it will *actually download right now*.
 
 ```
@@ -19,32 +67,6 @@ Under that simplicity is a meta-search that asks **thirteen indexes at once**, r
 │ ↑↓ choose   enter download   esc back   ? keys                        │
 └──────────────────────────────────────────────────────────────────────┘
 ```
-
----
-
-## Get started
-
-1. **Quickest (`npx`)** — requires Node 22+:
-
-   ```bash
-   npx torrentx
-   ```
-
-2. **Global install (npm)**:
-
-   ```bash
-   npm install -g torrentx
-   torrentx
-   ```
-
-3. **Homebrew (macOS / Linux)**:
-
-   ```bash
-   brew tap TheOGHuzzi/torrentx https://github.com/TheOGHuzzi/TorrentX
-   brew install torrentx
-   ```
-
-That is the only thing you type. TorrentX opens on a search bar. Press `?` at any time for the key guide (`d` downloads directly inside TorrentX, `o` opens in an external torrent client like qBittorrent, and `Ctrl+D` opens Downloads from anywhere).
 
 ---
 
