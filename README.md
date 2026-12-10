@@ -52,6 +52,10 @@ Run `torrentx` (or `npx torrentx`) to open the search bar. Press `?` at any time
 
 ---
 
+![TorrentX demo](assets/torrentx-demo.gif)
+
+![TorrentX release picker](assets/shot-hero.png)
+
 Under that simplicity is a meta-search that asks **thirteen indexes at once**, resolves what you typed to the exact film using IMDb-backed metadata, filters out the junk (Windows activators, CAM rips, 900 KB "movies"), and ranks what is left by whether it will *actually download right now*.
 
 ```

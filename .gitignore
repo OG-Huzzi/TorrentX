@@ -54,7 +54,9 @@ Desktop.ini
 .codex/
 
 # Generated marketing frames & Python bytecode from asset renderers
-assets/
+assets/*
+!assets/torrentx-demo.gif
+!assets/shot-hero.png
 assets/video-frames/
 __pycache__/
 *.pyc
